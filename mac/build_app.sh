@@ -24,14 +24,31 @@ cp ../cli/dist/kanoogi.mjs "$APP/Contents/Resources/kanoogi.mjs"
 echo "==> icon"
 ICONWORK="$(mktemp -d)"
 swift icon/make_icon.swift "$ICONWORK/1024.png"
-mkdir "$ICONWORK/AppIcon.iconset"
+# macOS 26 draws the app switcher's icon from a compiled asset catalog (Assets.car,
+# named by CFBundleIconName); with only AppIcon.icns, Cmd-Tab shows a blank tile.
+# actool writes both Assets.car and AppIcon.icns (for older macOS); it needs Xcode.
+SET="$ICONWORK/Icon.xcassets/AppIcon.appiconset"
+mkdir -p "$SET"
+echo '{"info":{"version":1,"author":"xcode"}}' > "$ICONWORK/Icon.xcassets/Contents.json"
+IMAGES=""
 for s in 16 32 128 256 512; do
-	sips -z $s $s "$ICONWORK/1024.png" --out "$ICONWORK/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
-	sips -z $((s*2)) $((s*2)) "$ICONWORK/1024.png" --out "$ICONWORK/AppIcon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+	for k in 1 2; do
+		f="icon_${s}x${s}@${k}x.png"
+		sips -z $((s*k)) $((s*k)) "$ICONWORK/1024.png" --out "$SET/$f" >/dev/null
+		IMAGES="$IMAGES{\"idiom\":\"mac\",\"size\":\"${s}x${s}\",\"scale\":\"${k}x\",\"filename\":\"$f\"},"
+	done
 done
-iconutil -c icns "$ICONWORK/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
+echo "{\"images\":[${IMAGES%,}],\"info\":{\"version\":1,\"author\":\"xcode\"}}" > "$SET/Contents.json"
+xcrun actool "$ICONWORK/Icon.xcassets" --compile "$APP/Contents/Resources" --platform macosx \
+	--minimum-deployment-target 14.0 --app-icon AppIcon \
+	--output-partial-info-plist "$ICONWORK/icon.plist" >/dev/null
+[ -f "$APP/Contents/Resources/Assets.car" ] && [ -f "$APP/Contents/Resources/AppIcon.icns" ] \
+	|| { echo "actool did not write Assets.car and AppIcon.icns (is Xcode installed?)" >&2; exit 1; }
 rm -rf "$ICONWORK"
 VERSION="$(node -p "require('../cli/package.json').version")"
+# A new build number every build: macOS keeps the icon it drew for a bundle id and
+# build number, so an unchanged number kept showing an old blank icon in Cmd-Tab.
+BUILD="$(date -u +%Y%m%d%H%M)"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -41,9 +58,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>KanMan</string>
   <key>CFBundleExecutable</key><string>KanMan</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-  <key>CFBundleVersion</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD}</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
@@ -58,6 +76,9 @@ if [ "$INSTALL" = 1 ]; then
 	rm -rf /Applications/KanMan.app
 	cp -R "$APP" /Applications/KanMan.app
 	touch /Applications/KanMan.app   # Finder and the Dock re-read the icon
+	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/KanMan.app
+	killall Dock iconservicesagent 2>/dev/null || true
+	sleep 2
 	open /Applications/KanMan.app
 	echo "installed /Applications/KanMan.app"
 fi
