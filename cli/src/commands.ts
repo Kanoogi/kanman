@@ -155,6 +155,36 @@ export function commitOf(release: Row | null | undefined): string | null {
 	return null;
 }
 
+// The targets a native release can carry a package for, in the publishing API's own order.
+const PACKAGE_TARGETS: Array<[string, string]> = [
+	['macos-arm64', 'Mac (Apple silicon)'],
+	['macos-universal', 'Mac (universal)'],
+	['windows-x64', 'Windows (x64)'],
+	['linux-x64', 'Linux (x64)'],
+	['linux-arm64', 'Linux (ARM64)']
+];
+
+export interface Package { target: string; platform: string; fileName: string | null; bytes: number | null; digest: string | null }
+
+/** A release's installable packages (descriptor.packages), known targets first, in a fixed order. */
+export function packagesOf(release: Row | null | undefined): Package[] {
+	const raw = release?.descriptor?.packages;
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+	const order = (t: string) => { const i = PACKAGE_TARGETS.findIndex(([k]) => k === t); return i < 0 ? PACKAGE_TARGETS.length : i; };
+	return Object.keys(raw)
+		.sort((a, b) => order(a) - order(b) || a.localeCompare(b))
+		.map(target => {
+			const p = raw[target] || {};
+			return {
+				target,
+				platform: PACKAGE_TARGETS.find(([k]) => k === target)?.[1] ?? target,
+				fileName: typeof p.fileName === 'string' ? p.fileName : null,
+				bytes: typeof p.bytes === 'number' ? p.bytes : null,
+				digest: typeof p.digest === 'string' ? p.digest : null
+			};
+		});
+}
+
 function audience(value: unknown): string | null {
 	if (typeof value !== 'string' || !value) return null;
 	return value.replace(/_/g, ' ');
@@ -287,7 +317,9 @@ export async function cmdReleases(options: Options, game: string | undefined) {
 				createdAt: r.createdAt ?? null,
 				updatedAt: r.updatedAt ?? null,
 				commit: commitOf(r),
-				tracks: tracks.filter(t => t.releaseId === r.releaseId).map(t => t.track)
+				tracks: tracks.filter(t => t.releaseId === r.releaseId).map(t => t.track),
+				profiles: Array.isArray(r.profiles) ? r.profiles.map(String) : [],
+				packages: packagesOf(r)
 			})),
 			nextCursor: all.nextCursor,
 			submission: submission ? { releaseId: submission.releaseId ?? null, version: submission.version ?? null, status: submission.status ?? null, submittedAt: submission.submittedAt ?? submission.createdAt ?? null, updatedAt: submission.updatedAt ?? null } : null,

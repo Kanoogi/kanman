@@ -187,7 +187,7 @@ function human(command: string, organization: Organization | null, data: any): s
 		}
 		case 'releases': {
 			let out = header + `${data.game}\n` + (data.tracks.length ? table(data.tracks.map(trackLine)) : '  nothing on Production or Test\n') + '\n';
-			out += table([['VERSION', 'STATUS', 'MADE', 'COMMIT', 'ON', 'RELEASE'], ...data.releases.map((r: any) => [r.version, r.status, when(r.createdAt), r.commit ? r.commit.slice(0, 7) : '', r.tracks.join(','), r.releaseId])]);
+			out += table([['VERSION', 'STATUS', 'MADE', 'COMMIT', 'ON', 'PACKAGES', 'RELEASE'], ...data.releases.map((r: any) => [r.version, r.status, when(r.createdAt), r.commit ? r.commit.slice(0, 7) : '', r.tracks.join(','), r.packages.map((p: any) => p.target).join(','), r.releaseId])]);
 			if (data.submission) out += `\nIn review: ${data.submission.version} (${data.submission.status})\n`;
 			if (data.nextCursor) out += `\nMore releases: kanoogi releases ${data.game} --cursor ${data.nextCursor}  (or --all)\n`;
 			return out;

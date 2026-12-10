@@ -119,7 +119,18 @@ struct ReleasesData: Decodable {
         let updatedAt: String?
         let commit: String?
         let tracks: [String]
+        let profiles: [String]?
+        let packages: [Package]?
         var id: String { releaseId }
+    }
+    struct Package: Decodable, Hashable, Identifiable {
+        let target: String
+        let platform: String
+        let fileName: String?
+        let bytes: Double?
+        let digest: String?
+        var id: String { target }
+        var size: String { bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "" }
     }
     struct Submission: Decodable { let releaseId: String?; let version: String?; let status: String?; let submittedAt: String?; let updatedAt: String? }
     struct Deployment: Decodable, Hashable { let track: String; let releaseId: String; let version: String?; let status: String; let reason: String?; let updatedAt: String? }

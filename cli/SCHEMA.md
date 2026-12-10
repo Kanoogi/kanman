@@ -67,11 +67,21 @@ Times are ISO 8601 strings. A commit is a full 40-character SHA.
 ### `releases <game>`
 ```
 { game, tracks: [Track],
-  releases: [ { releaseId, version, status, environmentId, createdAt, updatedAt, commit, tracks: ["production"|"test"|"preview"] } ],
+  releases: [ { releaseId, version, status, environmentId, createdAt, updatedAt, commit, tracks: ["production"|"test"|"preview"],
+                profiles: [string],      // e.g. "native_desktop"; [] when the release names none
+                packages: [Package] } ], // installable packages, [] for a release with none
   nextCursor: string|null,
   submission: { releaseId, version, status, submittedAt, updatedAt } | null,
   deployments: [ { track, releaseId, version, status, reason, updatedAt } ] }
 ```
+
+### `Package`
+```
+{ target: "macos-arm64"|"macos-universal"|"windows-x64"|"linux-x64"|"linux-arm64"|string,
+  platform: string,          // for people: "Mac (universal)", "Windows (x64)", ...; the target itself when unknown
+  fileName: string|null, bytes: number|null, digest: string|null }   // digest: SHA-256, hex
+```
+Known targets come first, in the order above.
 
 ### `Track`
 ```

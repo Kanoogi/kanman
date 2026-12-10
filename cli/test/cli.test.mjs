@@ -113,6 +113,15 @@ test('releases: every page with --all, and which track each release is on', asyn
 	assert.equal(r.code, 0, r.stderr);
 	assert.deepEqual(r.json.data.releases.map(x => [x.releaseId, x.tracks]), [[REL_TEST, ['test']], [REL_OLD, []]]);
 	assert.equal(r.json.data.nextCursor, null);
+	// Packages: known targets in order, an unknown one last under its own name; none is [].
+	const [withNone, withPackages] = r.json.data.releases;
+	assert.deepEqual([withNone.packages, withNone.profiles], [[], []]);
+	assert.deepEqual(withPackages.profiles, ['native_desktop']);
+	assert.deepEqual(withPackages.packages.map(p => [p.target, p.platform]), [['macos-universal', 'Mac (universal)'], ['linux-x64', 'Linux (x64)'], ['beos-ppc', 'beos-ppc']]);
+	assert.deepEqual(withPackages.packages[0], { target: 'macos-universal', platform: 'Mac (universal)', fileName: 'RockWar-0.4.0.pkg', bytes: 5337973, digest: 'f'.repeat(64) });
+	const human = await run(['releases', 'rock-war', '--all']);
+	assert.match(human.stdout, /PACKAGES/);
+	assert.match(human.stdout, /macos-universal,linux-x64,beos-ppc/);
 	const one = await run(['releases', 'rock-war', '--json']);
 	assert.equal(one.json.data.nextCursor, 'page2');
 	const bad = await run(['releases', 'Not A Slug', '--json']);

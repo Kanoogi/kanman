@@ -91,7 +91,26 @@ struct ReleasesBody: View {
                 TableColumn("Status") { r in Text(r.status) }.width(min: 70, ideal: 90)
                 TableColumn("Made") { r in Text(When.short(r.createdAt)).help(When.text(r.createdAt)) }.width(min: 80, ideal: 110)
                 TableColumn("Commit") { r in Text(r.commit.map { String($0.prefix(7)) } ?? "").font(.caption.monospaced()) }.width(min: 60, ideal: 80)
+                TableColumn("Packages") { r in Text((r.packages ?? []).map(\.platform).joined(separator: ", ")).lineLimit(1) }.width(min: 80, ideal: 160)
                 TableColumn("Release") { r in Text(r.releaseId).font(.caption.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle) }
+            }
+            let packaged = data.releases.filter { !($0.packages ?? []).isEmpty }
+            if !packaged.isEmpty {
+                Text("Packages").font(.headline)
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {
+                    ForEach(packaged) { r in
+                        ForEach(r.packages ?? []) { p in
+                            GridRow {
+                                Text(r.version).monospacedDigit()
+                                Text(p.platform)
+                                Text(p.fileName ?? "").font(.callout.monospaced()).textSelection(.enabled)
+                                Text(p.size).foregroundStyle(.secondary).monospacedDigit()
+                                Text(p.digest ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading).textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
             }
             if !data.deployments.isEmpty {
                 Text("Deployments").font(.headline)
