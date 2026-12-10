@@ -63,14 +63,14 @@ export async function startStandin({ accessTtl = 3600 } = {}) {
 			environments: [{ id: 'env_1', gameId: 'game_rock', name: 'alpha' }]
 		}));
 		const releases = [
-			{ releaseId: REL_TEST, slug: 'rock-war', version: '0.4.3', status: 'inspected', environmentId: 'development', createdAt: '2026-11-29T04:54:28.866Z', updatedAt: '2026-11-29T05:00:39.834Z', descriptor: { managedApplication: { sourceCommit: SHA_NEW } } },
+			{ releaseId: REL_TEST, slug: 'rock-war', version: '0.4.3', status: 'inspected', environmentId: 'development', createdAt: '2026-11-29T04:54:28.866Z', updatedAt: '2026-11-29T05:00:39.834Z', profiles: ['web'], descriptor: { managedApplication: { sourceCommit: SHA_NEW }, client: { entry: 'index.html', totalBytes: 30, files: { 'index.html': { bytes: 10, digest: 'a'.repeat(64) }, 'app.js': { bytes: 20, digest: 'b'.repeat(64) } } } } },
 			{ releaseId: REL_OLD, slug: 'rock-war', version: '0.4.0', status: 'inspected', environmentId: 'development', createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', profiles: ['native_desktop'], descriptor: { packages: {
 				'linux-x64': { fileName: 'RockWar-0.4.0.tar.gz', bytes: 4000000, digest: 'e'.repeat(64) },
 				'macos-universal': { fileName: 'RockWar-0.4.0.pkg', bytes: 5337973, digest: 'f'.repeat(64) },
 				'beos-ppc': { fileName: 'RockWar-0.4.0.be', bytes: 10, digest: '0'.repeat(64) }
 			} } }
 		];
-		const prodRelease = { releaseId: REL_PROD, slug: 'rock-war', version: '0.4.1', status: 'published', createdAt: '2026-11-20T00:00:00.000Z', provenance: { commit: SHA_OLD } };
+		const prodRelease = { releaseId: REL_PROD, slug: 'rock-war', version: '0.4.1', status: 'published', createdAt: '2026-11-20T00:00:00.000Z', provenance: { commit: SHA_OLD }, profiles: ['native_desktop'], descriptor: { packages: { 'macos-universal': { fileName: 'RockWar-0.4.1.pkg', bytes: 5337973, digest: 'c'.repeat(64) } } } };
 		server.registerTool('kanoogi_releases', { inputSchema: { slug: z.string().optional(), releaseId: z.string().optional(), cursor: z.string().optional(), gameId: z.string().optional() } }, async ({ slug, releaseId, cursor }) => {
 			if (releaseId) {
 				const release = [...releases, prodRelease].find(r => r.releaseId === releaseId);

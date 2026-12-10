@@ -131,6 +131,10 @@ export interface Track {
 	pinnedAt: string | null;
 	audience: string | null;
 	deployment: { status: string; reason: string | null; updatedAt: string | null } | null;
+	/** Where the release plays: "Web", "Mac", "Windows", "Linux". [] when the release row is unknown. */
+	platforms: string[];
+	/** Its installable packages (desktop builds). */
+	packages: Package[];
 	waiting?: Waiting | null;
 }
 
@@ -165,6 +169,39 @@ const PACKAGE_TARGETS: Array<[string, string]> = [
 ];
 
 export interface Package { target: string; platform: string; fileName: string | null; bytes: number | null; digest: string | null }
+export interface ClientFiles { entry: string | null; totalBytes: number | null; files: Array<{ name: string; bytes: number | null; digest: string | null }> }
+
+/** A release's web client (descriptor.client): its entry page and every file, by name. */
+export function clientOf(release: Row | null | undefined): ClientFiles | null {
+	const c = release?.descriptor?.client;
+	if (!c || typeof c !== 'object') return null;
+	const files = c.files && typeof c.files === 'object' ? c.files : {};
+	return {
+		entry: typeof c.entry === 'string' ? c.entry : null,
+		totalBytes: typeof c.totalBytes === 'number' ? c.totalBytes : null,
+		files: Object.keys(files).sort().map(name => ({
+			name,
+			bytes: typeof files[name]?.bytes === 'number' ? files[name].bytes : null,
+			digest: typeof files[name]?.digest === 'string' ? files[name].digest : null
+		}))
+	};
+}
+
+/**
+ * Where a release plays. "Web" when it has a web client or a platform-managed web service; one
+ * of "Mac", "Windows", "Linux" per desktop package family. A release with only a .pkg is a Mac
+ * game, not an empty web release.
+ */
+export function platformsOf(release: Row | null | undefined): string[] {
+	if (!release) return [];
+	const out: string[] = [];
+	if (release.descriptor?.client || release.descriptor?.managedApplication || (Array.isArray(release.profiles) && release.profiles.includes('web'))) out.push('Web');
+	for (const p of packagesOf(release)) {
+		const family = p.target.startsWith('macos-') ? 'Mac' : p.target.startsWith('windows-') ? 'Windows' : p.target.startsWith('linux-') ? 'Linux' : p.target;
+		if (!out.includes(family)) out.push(family);
+	}
+	return out;
+}
 
 /** A release's installable packages (descriptor.packages), known targets first, in a fixed order. */
 export function packagesOf(release: Row | null | undefined): Package[] {
@@ -200,7 +237,9 @@ function trackOf(kind: Track['track'], row: Row, pinnedKey: string, release: Row
 		madeAt: release?.createdAt ?? null,
 		pinnedAt: row[pinnedKey] ?? null,
 		audience: audience(row.audience),
-		deployment: dep ? { status: String(dep.status), reason: dep.reason ?? null, updatedAt: dep.updatedAt ?? null } : null
+		deployment: dep ? { status: String(dep.status), reason: dep.reason ?? null, updatedAt: dep.updatedAt ?? null } : null,
+		platforms: platformsOf(release),
+		packages: packagesOf(release)
 	};
 }
 
@@ -319,7 +358,9 @@ export async function cmdReleases(options: Options, game: string | undefined) {
 				commit: commitOf(r),
 				tracks: tracks.filter(t => t.releaseId === r.releaseId).map(t => t.track),
 				profiles: Array.isArray(r.profiles) ? r.profiles.map(String) : [],
-				packages: packagesOf(r)
+				platforms: platformsOf(r),
+				packages: packagesOf(r),
+				client: clientOf(r)
 			})),
 			nextCursor: all.nextCursor,
 			submission: submission ? { releaseId: submission.releaseId ?? null, version: submission.version ?? null, status: submission.status ?? null, submittedAt: submission.submittedAt ?? submission.createdAt ?? null, updatedAt: submission.updatedAt ?? null } : null,

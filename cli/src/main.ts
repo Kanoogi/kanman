@@ -161,7 +161,7 @@ export function waitingText(w: Waiting | null | undefined): string {
 
 function trackLine(t: Track): string[] {
 	const dep = t.deployment ? ` [${t.deployment.status}${t.deployment.reason ? `: ${t.deployment.reason}` : ''}]` : '';
-	return ['', t.track.toUpperCase(), t.version, t.commit ? t.commit.slice(0, 7) : '', when(t.pinnedAt), (t.audience || '') + dep, waitingText(t.waiting)];
+	return ['', t.track.toUpperCase(), t.version, (t.platforms || []).join('+'), t.commit ? t.commit.slice(0, 7) : '', when(t.pinnedAt), (t.audience || '') + dep, waitingText(t.waiting)];
 }
 
 function human(command: string, organization: Organization | null, data: any): string {
@@ -187,7 +187,9 @@ function human(command: string, organization: Organization | null, data: any): s
 		}
 		case 'releases': {
 			let out = header + `${data.game}\n` + (data.tracks.length ? table(data.tracks.map(trackLine)) : '  nothing on Production or Test\n') + '\n';
-			out += table([['VERSION', 'STATUS', 'MADE', 'COMMIT', 'ON', 'PACKAGES', 'RELEASE'], ...data.releases.map((r: any) => [r.version, r.status, when(r.createdAt), r.commit ? r.commit.slice(0, 7) : '', r.tracks.join(','), r.packages.map((p: any) => p.target).join(','), r.releaseId])]);
+			out += table([['VERSION', 'STATUS', 'MADE', 'COMMIT', 'ON', 'PLAYS ON', 'PACKAGES', 'RELEASE'], ...data.releases.map((r: any) => [r.version, r.status, when(r.createdAt), r.commit ? r.commit.slice(0, 7) : '', r.tracks.join(','), r.platforms.join(','), r.packages.map((p: any) => p.target).join(','), r.releaseId])]);
+			for (const r of data.releases) for (const p of r.packages) out += `\n${r.version}  ${p.platform}  ${p.fileName ?? ''}  ${p.bytes ?? ''} bytes  sha256 ${p.digest ?? ''}`;
+			if (data.releases.some((r: any) => r.packages.length)) out += '\n';
 			if (data.submission) out += `\nIn review: ${data.submission.version} (${data.submission.status})\n`;
 			if (data.nextCursor) out += `\nMore releases: kanoogi releases ${data.game} --cursor ${data.nextCursor}  (or --all)\n`;
 			return out;

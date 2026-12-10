@@ -68,6 +68,7 @@ struct ReleasesView: View {
 struct ReleasesBody: View {
     let data: ReleasesData
     let reload: () -> Void
+    @State private var selection: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -85,32 +86,17 @@ struct ReleasesBody: View {
             if let s = data.submission {
                 Label("In review: \(s.version ?? "?") (\(s.status ?? "?"))", systemImage: "hourglass").foregroundStyle(.orange)
             }
-            Table(data.releases) {
+            Table(data.releases, selection: $selection) {
                 TableColumn("Version") { r in Text(r.version).font(.body.monospacedDigit()) }.width(min: 70, ideal: 90)
                 TableColumn("On") { r in HStack(spacing: 4) { ForEach(r.tracks, id: \.self) { TrackBadge(track: $0) } } }.width(min: 60, ideal: 150)
                 TableColumn("Status") { r in Text(r.status) }.width(min: 70, ideal: 90)
                 TableColumn("Made") { r in Text(When.short(r.createdAt)).help(When.text(r.createdAt)) }.width(min: 80, ideal: 110)
                 TableColumn("Commit") { r in Text(r.commit.map { String($0.prefix(7)) } ?? "").font(.caption.monospaced()) }.width(min: 60, ideal: 80)
-                TableColumn("Packages") { r in Text((r.packages ?? []).map(\.platform).joined(separator: ", ")).lineLimit(1) }.width(min: 80, ideal: 160)
+                TableColumn("Plays on") { r in PlatformBadges(platforms: r.platforms ?? []) }.width(min: 70, ideal: 130)
                 TableColumn("Release") { r in Text(r.releaseId).font(.caption.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle) }
             }
-            let packaged = data.releases.filter { !($0.packages ?? []).isEmpty }
-            if !packaged.isEmpty {
-                Text("Packages").font(.headline)
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {
-                    ForEach(packaged) { r in
-                        ForEach(r.packages ?? []) { p in
-                            GridRow {
-                                Text(r.version).monospacedDigit()
-                                Text(p.platform)
-                                Text(p.fileName ?? "").font(.callout.monospaced()).textSelection(.enabled)
-                                Text(p.size).foregroundStyle(.secondary).monospacedDigit()
-                                Text(p.digest ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
-                                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading).textSelection(.enabled)
-                            }
-                        }
-                    }
-                }
+            if let r = data.releases.first(where: { $0.releaseId == selection }) ?? data.releases.first {
+                ReleaseContents(release: r)
             }
             if !data.deployments.isEmpty {
                 Text("Deployments").font(.headline)
@@ -127,6 +113,58 @@ struct ReleasesBody: View {
             }
         }
         .padding(16)
+    }
+}
+
+/// What one release ships: its desktop packages and its web client's files.
+struct ReleaseContents: View {
+    let release: ReleasesData.Release
+
+    var body: some View {
+        let packages = release.packages ?? []
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Contents of \(release.version)").font(.headline)
+                PlatformBadges(platforms: release.platforms ?? [])
+                Spacer()
+                Text("Select a release above to see another.").font(.caption).foregroundStyle(.secondary)
+            }
+            if packages.isEmpty && release.client == nil {
+                Text("This release lists no packages and no web client files.").foregroundStyle(.secondary)
+            }
+            ScrollView {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                    ForEach(packages) { p in
+                        GridRow {
+                            Label(p.platform, systemImage: "shippingbox")
+                            Text(p.fileName ?? p.target).font(.callout.monospaced()).textSelection(.enabled)
+                            Text(p.size).foregroundStyle(.secondary).monospacedDigit()
+                            Digest(value: p.digest)
+                        }
+                    }
+                    if let c = release.client {
+                        ForEach(c.files, id: \.name) { f in
+                            GridRow {
+                                Label(f.name == c.entry ? "Web (entry)" : "Web", systemImage: "globe")
+                                Text(f.name).font(.callout.monospaced()).textSelection(.enabled)
+                                Text(Bytes.text(f.bytes)).foregroundStyle(.secondary).monospacedDigit()
+                                Digest(value: f.digest)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 220)
+        }
+    }
+}
+
+struct Digest: View {
+    let value: String?
+    var body: some View {
+        Text(value ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
+            .lineLimit(1).truncationMode(.middle).frame(maxWidth: 240, alignment: .leading).textSelection(.enabled)
     }
 }
 

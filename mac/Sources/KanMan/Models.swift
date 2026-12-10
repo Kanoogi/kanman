@@ -77,6 +77,8 @@ struct Track: Decodable, Identifiable, Hashable {
     let pinnedAt: String?
     let audience: String?
     let deployment: Deployment?
+    let platforms: [String]?
+    let packages: [ReleasesData.Package]?
     let waiting: Waiting?
 
     var id: String { track }
@@ -120,8 +122,16 @@ struct ReleasesData: Decodable {
         let commit: String?
         let tracks: [String]
         let profiles: [String]?
+        let platforms: [String]?
         let packages: [Package]?
+        let client: Client?
         var id: String { releaseId }
+    }
+    struct Client: Decodable, Hashable {
+        struct File: Decodable, Hashable { let name: String; let bytes: Double?; let digest: String? }
+        let entry: String?
+        let totalBytes: Double?
+        let files: [File]
     }
     struct Package: Decodable, Hashable, Identifiable {
         let target: String
@@ -130,7 +140,7 @@ struct ReleasesData: Decodable {
         let bytes: Double?
         let digest: String?
         var id: String { target }
-        var size: String { bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "" }
+        var size: String { Bytes.text(bytes) }
     }
     struct Submission: Decodable { let releaseId: String?; let version: String?; let status: String?; let submittedAt: String?; let updatedAt: String? }
     struct Deployment: Decodable, Hashable { let track: String; let releaseId: String; let version: String?; let status: String; let reason: String?; let updatedAt: String? }
@@ -221,4 +231,8 @@ enum When {
         if abs(d.timeIntervalSinceNow) < 60 { return "just now" }
         return rel.localizedString(for: d, relativeTo: Date())
     }
+}
+
+enum Bytes {
+    static func text(_ bytes: Double?) -> String { bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "" }
 }

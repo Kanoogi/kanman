@@ -149,6 +149,32 @@ struct TrackBadge: View {
     }
 }
 
+/// Where a release plays: "Web", "Mac", "Windows", "Linux".
+struct PlatformBadges: View {
+    let platforms: [String]
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(platforms, id: \.self) { p in
+                Label(p, systemImage: symbol(p)).labelStyle(.titleAndIcon)
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+                    .lineLimit(1).fixedSize()
+            }
+        }
+        .fixedSize()
+    }
+    private func symbol(_ p: String) -> String {
+        switch p {
+        case "Web": return "globe"
+        case "Mac": return "laptopcomputer"
+        case "Windows": return "pc"
+        case "Linux": return "terminal"
+        default: return "shippingbox"
+        }
+    }
+}
+
 struct TrackRow: View {
     let track: Track
 
@@ -156,6 +182,7 @@ struct TrackRow: View {
         GridRow {
             TrackBadge(track: track.track)
             Text(track.version).font(.body.monospacedDigit().bold()).textSelection(.enabled)
+            PlatformBadges(platforms: track.platforms ?? [])
             Text(track.shortCommit ?? "no commit").font(.caption.monospaced())
                 .foregroundStyle(track.commit == nil ? .tertiary : .secondary)
                 .help(track.commit ?? "This release records no commit (uploaded, not built from a repo)")
@@ -167,6 +194,9 @@ struct TrackRow: View {
                         .font(.caption)
                         .foregroundStyle(d.status == "ready" ? Color.secondary : Color.orange)
                         .lineLimit(2)
+                }
+                ForEach(track.packages ?? []) { p in
+                    Text("\(p.platform): \(p.fileName ?? p.target), \(p.size)").font(.caption).foregroundStyle(.secondary)
                 }
                 if let w = track.waiting {
                     Text(w.text).font(.caption.bold()).foregroundStyle(w.isWaiting ? .orange : w.isLevel ? .green : .secondary)

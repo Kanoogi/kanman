@@ -68,8 +68,10 @@ Times are ISO 8601 strings. A commit is a full 40-character SHA.
 ```
 { game, tracks: [Track],
   releases: [ { releaseId, version, status, environmentId, createdAt, updatedAt, commit, tracks: ["production"|"test"|"preview"],
-                profiles: [string],      // e.g. "native_desktop"; [] when the release names none
-                packages: [Package] } ], // installable packages, [] for a release with none
+                profiles: [string],      // e.g. "web", "native_desktop"; [] when the release names none
+                platforms: [string],     // where it plays: "Web", "Mac", "Windows", "Linux"
+                packages: [Package],     // installable packages, [] for a release with none
+                client: { entry, totalBytes, files: [ { name, bytes, digest } ] } | null } ],  // the web client, null without one
   nextCursor: string|null,
   submission: { releaseId, version, status, submittedAt, updatedAt } | null,
   deployments: [ { track, releaseId, version, status, reason, updatedAt } ] }
@@ -91,6 +93,8 @@ Known targets come first, in the order above.
   pinnedAt: string|null,    // when the track was pointed at it
   audience: string|null,    // "public", "game alpha", …
   deployment: { status, reason, updatedAt } | null,   // managed games
+  platforms: [string],      // where the release plays: "Web", "Mac", "Windows", "Linux"
+  packages: [Package],      // its installable packages; [] for a web-only release
   waiting?: Waiting|null }  // games only, when a kanoogi.json names the repo
 ```
 

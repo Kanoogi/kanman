@@ -102,6 +102,10 @@ test('games: each game with its Production and Test release and the commit each 
 	assert.equal(rock.tracks[0].commit, 'a'.repeat(40));
 	assert.equal(rock.tracks[1].commit, 'b'.repeat(40));
 	assert.equal(rock.tracks[1].audience, 'game alpha');
+	// Production ships only a Mac package (a desktop game); Test is the web client.
+	assert.deepEqual(rock.tracks.map(t => t.platforms), [['Mac'], ['Web']]);
+	assert.deepEqual(rock.tracks[0].packages, [{ target: 'macos-universal', platform: 'Mac (universal)', fileName: 'RockWar-0.4.1.pkg', bytes: 5337973, digest: 'c'.repeat(64) }]);
+	assert.deepEqual(rock.tracks[1].packages, []);
 	assert.equal(rock.project.path, join(folder, 'kanoogi.json'));
 	assert.equal(rock.project.repo, null);
 	assert.deepEqual(fresh.tracks, []);
@@ -115,7 +119,12 @@ test('releases: every page with --all, and which track each release is on', asyn
 	assert.equal(r.json.data.nextCursor, null);
 	// Packages: known targets in order, an unknown one last under its own name; none is [].
 	const [withNone, withPackages] = r.json.data.releases;
-	assert.deepEqual([withNone.packages, withNone.profiles], [[], []]);
+	assert.deepEqual([withNone.packages, withNone.profiles, withNone.platforms], [[], ['web'], ['Web']]);
+	assert.deepEqual(withNone.client, { entry: 'index.html', totalBytes: 30, files: [{ name: 'app.js', bytes: 20, digest: 'b'.repeat(64) }, { name: 'index.html', bytes: 10, digest: 'a'.repeat(64) }] });
+	// Only packages, no client: a desktop game, not an empty web release.
+	assert.deepEqual(withPackages.platforms, ['Mac', 'Linux', 'beos-ppc']);
+	assert.equal(withPackages.client, null);
+	assert.deepEqual(r.json.data.tracks.find(t => t.track === 'test').platforms, ['Web']);
 	assert.deepEqual(withPackages.profiles, ['native_desktop']);
 	assert.deepEqual(withPackages.packages.map(p => [p.target, p.platform]), [['macos-universal', 'Mac (universal)'], ['linux-x64', 'Linux (x64)'], ['beos-ppc', 'beos-ppc']]);
 	assert.deepEqual(withPackages.packages[0], { target: 'macos-universal', platform: 'Mac (universal)', fileName: 'RockWar-0.4.0.pkg', bytes: 5337973, digest: 'f'.repeat(64) });
@@ -224,8 +233,8 @@ test('human output', async () => {
 	await login();
 	const r = await run(['games']);
 	assert.match(r.stdout, /Rock War \(rock-war\)/);
-	assert.match(r.stdout, /PRODUCTION\s+0\.4\.1\s+aaaaaaa/);
-	assert.match(r.stdout, /TEST\s+0\.4\.3\s+bbbbbbb/);
+	assert.match(r.stdout, /PRODUCTION\s+0\.4\.1\s+Mac\s+aaaaaaa/);
+	assert.match(r.stdout, /TEST\s+0\.4\.3\s+Web\s+bbbbbbb/);
 	mkdirSync(env.KANOOGI_STATE_DIR, { recursive: true });
 });
 
