@@ -1,0 +1,189 @@
+// The CLI end to end against the stand-in (test/standin.mjs): sign-in, renewal under load, every
+// read command's --json answer, organization switching, sign-out. Runs the BUILT file, dist/
+// kanoogi.mjs, the one KanMan bundles.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync, statSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startStandin, REL_PROD, REL_TEST, REL_OLD } from './standin.mjs';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'kanoogi.mjs');
+let standin;
+let env;
+
+function run(args, { extraEnv = {}, onStderr } = {}) {
+	return new Promise(resolve => {
+		const child = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...extraEnv } });
+		let stdout = '', stderr = '';
+		child.stdout.on('data', c => { stdout += c; });
+		child.stderr.on('data', c => { stderr += c; onStderr?.(stderr); });
+		child.on('close', code => {
+			let json = null;
+			try { json = JSON.parse(stdout); } catch { /* human output */ }
+			resolve({ code, stdout, stderr, json });
+		});
+	});
+}
+
+/** Run `kanoogi login`, playing the browser: follow the printed URL to the loopback callback. */
+async function login(extraQuery = '', args = []) {
+	let followed = false;
+	return run(['login', '--no-browser', '--json', ...args], {
+		onStderr: async text => {
+			const m = /(http:\/\/127\.0\.0\.1:\d+\/api\/publishing\/v1\/oauth\/authorize\S+)/.exec(text);
+			if (!m || followed) return;
+			followed = true;
+			const consent = await fetch(m[1] + extraQuery, { redirect: 'manual' });
+			await fetch(consent.headers.get('location'));
+		}
+	});
+}
+
+before(async () => {
+	standin = await startStandin();
+	const home = mkdtempSync(join(tmpdir(), 'kanoogi-cli-test-'));
+	env = { ...process.env, KANOOGI_API: standin.origin, KANOOGI_STATE_DIR: join(home, 'state'), KANOOGI_CREDENTIAL_STORE: 'file', GITHUB_TOKEN: '', KANOOGI_PUBLISHER_TOKEN: '', KANOOGI_ORG: '' };
+	delete env.KANOOGI_PUBLISHER_TOKEN;
+	delete env.KANOOGI_ORG;
+	env.HOME = home;
+});
+after(() => standin.close());
+
+test('not signed in: exit 3 and a stable error', async () => {
+	const r = await run(['whoami', '--json']);
+	assert.equal(r.code, 3);
+	assert.deepEqual(r.json, { schema: 'kanoogi.cli/1', command: 'whoami', ok: false, error: { code: 'not_signed_in', message: `Not signed in to ${standin.origin}. Run kanoogi login.` } });
+});
+
+test('Deny on the consent page signs nobody in', async () => {
+	const r = await login('&test_deny=1');
+	assert.equal(r.code, 1);
+	assert.equal(r.json.error.code, 'access_denied');
+});
+
+test('login asks for the read scopes only and saves the sign-in where only this user can read it', async () => {
+	const r = await login();
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(r.json.ok, true);
+	assert.deepEqual(r.json.data.scopes, ['mcp:observe', 'mcp:read', 'support:read']);
+	assert.equal(r.json.data.store, 'file');
+	assert.equal(r.json.organization.slug, 'chris-games');
+	const mode = statSync(join(env.KANOOGI_STATE_DIR, 'credentials.json')).mode & 0o777;
+	assert.equal(mode, 0o600);
+	const client = [...standin.state.clients.values()].at(-1);
+	assert.equal(client.client_name, 'KanMan (kanoogi CLI)');
+	assert.match(client.redirect_uris[0], /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+});
+
+test('whoami and orgs', async () => {
+	const who = await run(['whoami', '--json']);
+	assert.equal(who.code, 0, who.stderr);
+	assert.deepEqual(Object.keys(who.json.data).sort(), ['activeOrganization', 'api', 'organizations', 'readOnly', 'scopes', 'signedInAt', 'source', 'store', 'subject']);
+	assert.equal(who.json.data.source, 'signin');
+	assert.equal(who.json.data.organizations.length, 2);
+	const orgs = await run(['orgs', '--json']);
+	assert.equal(orgs.json.data.active, standin.ORG_A.id);
+	assert.deepEqual(orgs.json.data.organizations.map(o => o.slug), ['chris-games', 'other-games']);
+});
+
+test('games: each game with its Production and Test release and the commit each was built from', async () => {
+	const folder = mkdtempSync(join(tmpdir(), 'kanoogi-proj-'));
+	writeFileSync(join(folder, 'kanoogi.json'), JSON.stringify({ game: 'rock-war' }));
+	const r = await run(['games', '--json', '--project', folder]);
+	assert.equal(r.code, 0, r.stderr);
+	const [rock, fresh] = r.json.data.games;
+	assert.equal(rock.slug, 'rock-war');
+	assert.deepEqual(rock.environments, ['alpha']);
+	assert.deepEqual(rock.tracks.map(t => [t.track, t.version, t.releaseId]), [['production', '0.4.1', REL_PROD], ['test', '0.4.3', REL_TEST]]);
+	// Production's release is not on the first page: it is looked up by id for its commit.
+	assert.equal(rock.tracks[0].commit, 'a'.repeat(40));
+	assert.equal(rock.tracks[1].commit, 'b'.repeat(40));
+	assert.equal(rock.tracks[1].audience, 'game alpha');
+	assert.equal(rock.project.path, join(folder, 'kanoogi.json'));
+	assert.equal(rock.project.repo, null);
+	assert.deepEqual(fresh.tracks, []);
+	assert.deepEqual(r.json.data.unknownProjects, []);
+});
+
+test('releases: every page with --all, and which track each release is on', async () => {
+	const r = await run(['releases', 'rock-war', '--all', '--json']);
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(r.json.data.releases.map(x => [x.releaseId, x.tracks]), [[REL_TEST, ['test']], [REL_OLD, []]]);
+	assert.equal(r.json.data.nextCursor, null);
+	const one = await run(['releases', 'rock-war', '--json']);
+	assert.equal(one.json.data.nextCursor, 'page2');
+	const bad = await run(['releases', 'Not A Slug', '--json']);
+	assert.equal(bad.code, 2);
+	assert.equal(bad.json.error.code, 'usage');
+});
+
+test('--org picks another publisher by slug; an unknown one is refused by name', async () => {
+	const r = await run(['games', '--json', '--org', 'other-games']);
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(r.json.organization.slug, 'other-games');
+	assert.equal(standin.state.lastOrgHeader, standin.ORG_B.id);
+	const bad = await run(['games', '--json', '--org', 'nope']);
+	assert.equal(bad.json.error.code, 'unknown_org');
+});
+
+test('servers, health, logs and support answer under data', async () => {
+	const s = await run(['sessions', '--json']);
+	assert.equal(s.json.data.yourCredits, 10);
+	const h = await run(['health', 'rock-war', '--json']);
+	assert.deepEqual(Object.keys(h.json.data).sort(), ['game', 'health', 'testUsage']);
+	const l = await run(['logs', 'rock-war', '--minutes', '30', '--severity', 'warning', '--json']);
+	assert.equal(l.json.data.minutes, 30);
+	assert.equal(l.json.data.severity, 'WARNING');
+	const sl = await run(['logs', '--session', `ses_${'c'.repeat(32)}`, '--json']);
+	assert.deepEqual(sl.json.data.lines, ['up']);
+	const list = await run(['support', 'list', '--json']);
+	assert.equal(list.json.command, 'support list');
+	assert.deepEqual(list.json.data.tickets, []);
+	const get = await run(['support', 'get', 'tkt_00000000-0000-4000-8000-000000000000', '--json']);
+	assert.deepEqual(Object.keys(get.json.data).sort(), ['messages', 'ticket']);
+});
+
+test('renewal under load: eight commands at once, each renewing, never reuse a refresh token', async () => {
+	// A one-second access token: every command below finds it due and renews it.
+	standin.state.accessTtl = 1;
+	await login();
+	const before = standin.state.refreshCalls;
+	const results = await Promise.all(Array.from({ length: 8 }, () => run(['whoami', '--json'])));
+	for (const r of results) assert.equal(r.code, 0, r.stdout + r.stderr);
+	// Each renewal used the newest token: had two used the same one, the family would be revoked
+	// and the later commands refused.
+	assert.ok(standin.state.refreshCalls - before >= 1);
+	assert.ok([...standin.state.families.values()].some(f => !f.revoked));
+	standin.state.accessTtl = 3600;
+});
+
+test('logout revokes at Kanoogi and forgets the sign-in', async () => {
+	const r = await run(['logout', '--json']);
+	assert.equal(r.code, 0);
+	assert.equal(r.json.data.hadSignin, true);
+	assert.equal(r.json.data.revoked, true);
+	assert.ok(standin.state.revoked.some(t => t.startsWith('kmcp_rt_')));
+	const who = await run(['whoami', '--json']);
+	assert.equal(who.code, 3);
+});
+
+test('KANOOGI_PUBLISHER_TOKEN is used instead of a sign-in (CI)', async () => {
+	const signed = await login();
+	assert.equal(signed.code, 0);
+	const token = [...standin.state.access.keys()].at(-1);
+	const r = await run(['whoami', '--json'], { extraEnv: { KANOOGI_PUBLISHER_TOKEN: token, KANOOGI_STATE_DIR: join(env.HOME, 'empty') } });
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(r.json.data.source, 'env');
+});
+
+test('human output', async () => {
+	await login();
+	const r = await run(['games']);
+	assert.match(r.stdout, /Rock War \(rock-war\)/);
+	assert.match(r.stdout, /PRODUCTION\s+0\.4\.1\s+aaaaaaa/);
+	assert.match(r.stdout, /TEST\s+0\.4\.3\s+bbbbbbb/);
+	mkdirSync(env.KANOOGI_STATE_DIR, { recursive: true });
+});

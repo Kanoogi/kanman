@@ -1,0 +1,103 @@
+# `kanoogi --json`: the answer schema (`kanoogi.cli/1`)
+
+Every command run with `--json` prints exactly one JSON document on stdout. KanMan for Mac reads
+nothing else, so this file is the contract: a field is never renamed or removed within
+`kanoogi.cli/1`. New fields may appear. `test/cli.test.mjs` pins it.
+
+## The envelope
+
+Success (exit 0):
+
+```json
+{ "schema": "kanoogi.cli/1", "command": "games", "ok": true,
+  "api": "https://main.kanoogi.com",
+  "organization": { "id": "org_…", "slug": "my-studio", "name": "My Studio" },
+  "data": { … } }
+```
+
+Failure:
+
+```json
+{ "schema": "kanoogi.cli/1", "command": "games", "ok": false,
+  "error": { "code": "not_signed_in", "message": "Not signed in to https://main.kanoogi.com. Run kanoogi login." } }
+```
+
+| Exit | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | failed (see `error.code`) |
+| 2 | usage: a bad command or option |
+| 3 | not signed in, or the sign-in expired or was revoked: run `kanoogi login` |
+
+Error codes include `not_signed_in`, `signin_expired`, `access_denied`, `login_timeout`,
+`unknown_org`, `network`, `forbidden`, `usage`, and any code the publishing API returns
+(`not_found`, `unauthorized`, `forbidden`, …). Messages are for people; branch on the code.
+
+`organization` is the publisher the answer is about: `--org`, else the one chosen on the
+Kanoogi page at sign-in. Login and logout carry `null`.
+
+## `data`, per command
+
+Times are ISO 8601 strings. A commit is a full 40-character SHA.
+
+### `login`
+`{ signedIn: true, api, store: "keychain"|"secret-service"|"file", scopes: [string], subject, organizations: [Organization] }`
+
+### `logout`
+`{ api, hadSignin: bool, revoked: bool }` (`revoked`: Kanoogi confirmed the sign-in is ended)
+
+### `whoami`
+`{ api, source: "signin"|"env", store, subject, scopes: [string], readOnly: bool, signedInAt, activeOrganization: Organization|null, organizations: [Organization & { roles: [string], owner: bool, permissions: [string] }] }`
+
+### `orgs`
+`{ active: string|null, organizations: [Organization & { roles, owner }] }`
+
+### `games`
+```
+{ games: [ { id, slug, name, environments: [string],
+             tracks: [Track],
+             project: { path, repo: "owner/name"|null, branch: string|null } | null,
+             head: { branch, sha, date, subject } | null,
+             repoProblem: string|null } ],
+  unknownProjects: [ { path, game } ] }
+```
+
+### `releases <game>`
+```
+{ game, tracks: [Track],
+  releases: [ { releaseId, version, status, environmentId, createdAt, updatedAt, commit, tracks: ["production"|"test"|"preview"] } ],
+  nextCursor: string|null,
+  submission: { releaseId, version, status, submittedAt, updatedAt } | null,
+  deployments: [ { track, releaseId, version, status, reason, updatedAt } ] }
+```
+
+### `Track`
+```
+{ track: "production"|"test"|"preview", version, releaseId,
+  commit: string|null,      // what the release was built from, when it records one
+  madeAt: string|null,      // when the release was registered
+  pinnedAt: string|null,    // when the track was pointed at it
+  audience: string|null,    // "public", "game alpha", …
+  deployment: { status, reason, updatedAt } | null,   // managed games
+  waiting?: Waiting|null }  // games only, when a kanoogi.json names the repo
+```
+
+### `Waiting`
+`{ kind: "commits", count, capped, byDate }` · `{ kind: "diverged", ahead }` · `{ kind: "repo_behind", count }` · `{ kind: "unknown", reason }`
+
+`byDate: true` means the release records no commit, so `count` is the commits made on the branch
+since the release was registered. `capped: true` means at least `count`.
+
+### The server's own answers
+
+These are the publishing API's answers, unchanged, under `data`. Their shape is the API's
+(`kanoogi_*` tools at `/api/publishing/v1/mcp`):
+
+| Command | `data` |
+|---|---|
+| `sessions [game]` | `kanoogi_server_sessions` (`sessions`, `serverTime`, `yourCredits`, …) |
+| `health <game>` | `{ game, health: kanoogi_game_health, testUsage: kanoogi_test_usage \| { unavailable } }` |
+| `logs <game>` | `kanoogi_game_logs` (`entries`, `available`, `truncated`, …) |
+| `logs --session <id>` | `kanoogi_server_session_logs` |
+| `support list` | `kanoogi_support_list` (`items`, `nextCursor`) |
+| `support get <ticket>` | `{ ticket: kanoogi_support_get, messages: kanoogi_support_messages }` |

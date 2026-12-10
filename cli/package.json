@@ -1,0 +1,24 @@
+{
+  "name": "kanoogi",
+  "version": "0.1.0",
+  "description": "The Kanoogi publisher CLI: manage your games on Kanoogi from a terminal. KanMan for Mac runs on it.",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "kanoogi": "dist/kanoogi.mjs" },
+  "files": ["dist/kanoogi.mjs", "README.md", "SCHEMA.md"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}
