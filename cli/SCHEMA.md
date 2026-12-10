@@ -71,6 +71,7 @@ Times are ISO 8601 strings. A commit is a full 40-character SHA.
                 profiles: [string],      // e.g. "web", "native_desktop"; [] when the release names none
                 platforms: [string],     // where it plays: "Web", "Mac", "Windows", "Linux"
                 packages: [Package],     // installable packages, [] for a release with none
+                downloads: [Download],   // when the release is published: its download links
                 client: { entry, totalBytes, files: [ { name, bytes, digest } ] } | null } ],  // the web client, null without one
   nextCursor: string|null,
   submission: { releaseId, version, status, submittedAt, updatedAt } | null,
@@ -85,6 +86,11 @@ Times are ISO 8601 strings. A commit is a full 40-character SHA.
 ```
 Known targets come first, in the order above.
 
+### `Download`
+`Package & { url: string, primary: bool }`. `url` is absolute (on the Kanoogi site the CLI
+talks to). It downloads the file for someone signed in to Kanoogi who may play the game (a
+browser with their sign-in); anyone else gets 404. `primary` marks the store's first offer.
+
 ### `Track`
 ```
 { track: "production"|"test"|"preview", version, releaseId,
@@ -95,6 +101,8 @@ Known targets come first, in the order above.
   deployment: { status, reason, updatedAt } | null,   // managed games
   platforms: [string],      // where the release plays: "Web", "Mac", "Windows", "Linux"
   packages: [Package],      // its installable packages; [] for a web-only release
+  downloads: [Download],    // Production only: the published download links; [] otherwise
+  primaryDownload: string|null,   // the target the store offers first
   waiting?: Waiting|null }  // games only, when a kanoogi.json names the repo
 ```
 

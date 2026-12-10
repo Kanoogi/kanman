@@ -190,6 +190,8 @@ function human(command: string, organization: Organization | null, data: any): s
 			out += table([['VERSION', 'STATUS', 'MADE', 'COMMIT', 'ON', 'PLAYS ON', 'PACKAGES', 'RELEASE'], ...data.releases.map((r: any) => [r.version, r.status, when(r.createdAt), r.commit ? r.commit.slice(0, 7) : '', r.tracks.join(','), r.platforms.join(','), r.packages.map((p: any) => p.target).join(','), r.releaseId])]);
 			for (const r of data.releases) for (const p of r.packages) out += `\n${r.version}  ${p.platform}  ${p.fileName ?? ''}  ${p.bytes ?? ''} bytes  sha256 ${p.digest ?? ''}`;
 			if (data.releases.some((r: any) => r.packages.length)) out += '\n';
+			for (const r of data.releases) for (const d of r.downloads || []) out += `\nDownload ${r.version} for ${d.platform}${d.primary ? ' (offered first)' : ''}: ${d.url}`;
+			if (data.releases.some((r: any) => (r.downloads || []).length)) out += '\n';
 			if (data.submission) out += `\nIn review: ${data.submission.version} (${data.submission.status})\n`;
 			if (data.nextCursor) out += `\nMore releases: kanoogi releases ${data.game} --cursor ${data.nextCursor}  (or --all)\n`;
 			return out;

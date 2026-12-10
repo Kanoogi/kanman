@@ -85,7 +85,9 @@ export async function startStandin({ accessTtl = 3600 } = {}) {
 				channels: forGame ? [{ organizationId: org.id, slug: 'rock-war', channel: 'test', releaseId: REL_TEST, version: '0.4.3', audience: 'game_alpha', updatedAt: '2026-12-07T20:26:02.512Z' }] : [],
 				deployments: [],
 				submissions: [],
-				published: forGame ? [{ slug: 'rock-war', publisherId: org.id, releaseId: REL_PROD, version: '0.4.1', publishedAt: '2026-12-08T10:00:00.000Z', audience: 'public' }] : []
+				published: forGame ? [{ slug: 'rock-war', publisherId: org.id, releaseId: REL_PROD, version: '0.4.1', publishedAt: '2026-12-08T10:00:00.000Z', audience: 'public',
+					downloads: { 'macos-universal': { target: 'macos-universal', fileName: 'RockWar-0.4.1.pkg', bytes: 5337973, digest: 'c'.repeat(64), url: '/games/releases/rock-war/download/macos-universal' } },
+					primaryDownload: 'macos-universal' }] : []
 			});
 		});
 		// 'dedicated-game' is not platform-managed: health says so, and service logs are refused

@@ -129,6 +129,12 @@ struct ReleaseContents: View {
                 Spacer()
                 Text("Select a release above to see another.").font(.caption).foregroundStyle(.secondary)
             }
+            if let downloads = release.downloads, !downloads.isEmpty {
+                HStack(spacing: 14) {
+                    ForEach(downloads) { d in DownloadLink(download: d) }
+                    Text("Opens in your browser, which needs your Kanoogi sign-in.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if packages.isEmpty && release.client == nil {
                 Text("This release lists no packages and no web client files.").foregroundStyle(.secondary)
             }

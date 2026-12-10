@@ -79,6 +79,7 @@ struct Track: Decodable, Identifiable, Hashable {
     let deployment: Deployment?
     let platforms: [String]?
     let packages: [ReleasesData.Package]?
+    let downloads: [ReleasesData.Download]?
     let waiting: Waiting?
 
     var id: String { track }
@@ -124,8 +125,19 @@ struct ReleasesData: Decodable {
         let profiles: [String]?
         let platforms: [String]?
         let packages: [Package]?
+        let downloads: [Download]?
         let client: Client?
         var id: String { releaseId }
+    }
+    /// A published package's download link: a browser signed in to Kanoogi gets the file.
+    struct Download: Decodable, Hashable, Identifiable {
+        let target: String
+        let platform: String
+        let fileName: String?
+        let bytes: Double?
+        let url: String
+        let primary: Bool
+        var id: String { target }
     }
     struct Client: Decodable, Hashable {
         struct File: Decodable, Hashable { let name: String; let bytes: Double?; let digest: String? }

@@ -106,6 +106,10 @@ test('games: each game with its Production and Test release and the commit each 
 	assert.deepEqual(rock.tracks.map(t => t.platforms), [['Mac'], ['Web']]);
 	assert.deepEqual(rock.tracks[0].packages, [{ target: 'macos-universal', platform: 'Mac (universal)', fileName: 'RockWar-0.4.1.pkg', bytes: 5337973, digest: 'c'.repeat(64) }]);
 	assert.deepEqual(rock.tracks[1].packages, []);
+	// Production is published: its download link, absolute on the site the CLI talks to.
+	assert.deepEqual(rock.tracks[0].downloads, [{ target: 'macos-universal', platform: 'Mac (universal)', fileName: 'RockWar-0.4.1.pkg', bytes: 5337973, digest: 'c'.repeat(64), url: `${standin.origin}/games/releases/rock-war/download/macos-universal`, primary: true }]);
+	assert.equal(rock.tracks[0].primaryDownload, 'macos-universal');
+	assert.deepEqual([rock.tracks[1].downloads, rock.tracks[1].primaryDownload], [[], null]);
 	assert.equal(rock.project.path, join(folder, 'kanoogi.json'));
 	assert.equal(rock.project.repo, null);
 	assert.deepEqual(fresh.tracks, []);
@@ -124,6 +128,8 @@ test('releases: every page with --all, and which track each release is on', asyn
 	// Only packages, no client: a desktop game, not an empty web release.
 	assert.deepEqual(withPackages.platforms, ['Mac', 'Linux', 'beos-ppc']);
 	assert.equal(withPackages.client, null);
+	// Neither is the published release, so neither has download links.
+	assert.deepEqual([withNone.downloads, withPackages.downloads], [[], []]);
 	assert.deepEqual(r.json.data.tracks.find(t => t.track === 'test').platforms, ['Web']);
 	assert.deepEqual(withPackages.profiles, ['native_desktop']);
 	assert.deepEqual(withPackages.packages.map(p => [p.target, p.platform]), [['macos-universal', 'Mac (universal)'], ['linux-x64', 'Linux (x64)'], ['beos-ppc', 'beos-ppc']]);

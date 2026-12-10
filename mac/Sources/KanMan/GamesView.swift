@@ -149,6 +149,20 @@ struct TrackBadge: View {
     }
 }
 
+/// Opens a published package's download in the browser (Kanoogi asks it for the sign-in).
+struct DownloadLink: View {
+    let download: ReleasesData.Download
+    var body: some View {
+        if let url = URL(string: download.url) {
+            Link(destination: url) {
+                Label("Download for \(download.platform)", systemImage: "arrow.down.circle")
+            }
+            .font(.caption)
+            .help(download.url)
+        }
+    }
+}
+
 /// Where a release plays: "Web", "Mac", "Windows", "Linux".
 struct PlatformBadges: View {
     let platforms: [String]
@@ -198,6 +212,7 @@ struct TrackRow: View {
                 ForEach(track.packages ?? []) { p in
                     Text("\(p.platform): \(p.fileName ?? p.target), \(p.size)").font(.caption).foregroundStyle(.secondary)
                 }
+                ForEach(track.downloads ?? []) { d in DownloadLink(download: d) }
                 if let w = track.waiting {
                     Text(w.text).font(.caption.bold()).foregroundStyle(w.isWaiting ? .orange : w.isLevel ? .green : .secondary)
                 }

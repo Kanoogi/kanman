@@ -135,6 +135,10 @@ export interface Track {
 	platforms: string[];
 	/** Its installable packages (desktop builds). */
 	packages: Package[];
+	/** Production only: the links a signed-in player with access downloads each package from. */
+	downloads: Download[];
+	/** The target the store offers first, when there are downloads. */
+	primaryDownload: string | null;
 	waiting?: Waiting | null;
 }
 
@@ -169,6 +173,24 @@ const PACKAGE_TARGETS: Array<[string, string]> = [
 ];
 
 export interface Package { target: string; platform: string; fileName: string | null; bytes: number | null; digest: string | null }
+export interface Download extends Package { url: string; primary: boolean }
+
+/**
+ * A published row's download links (downloads, keyed by target, each with a site-relative url),
+ * made absolute against the Kanoogi site. Known targets first, the primary marked.
+ */
+export function downloadsOf(row: Row | null | undefined, site: string): Download[] {
+	const raw = row?.downloads;
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+	const asPackages = packagesOf({ descriptor: { packages: raw } });
+	return asPackages
+		.filter(p => typeof raw[p.target]?.url === 'string')
+		.map(p => {
+			const url = String(raw[p.target].url);
+			return { ...p, url: /^https?:\/\//.test(url) ? url : new URL(url, site).toString(), primary: row?.primaryDownload === p.target };
+		});
+}
+
 export interface ClientFiles { entry: string | null; totalBytes: number | null; files: Array<{ name: string; bytes: number | null; digest: string | null }> }
 
 /** A release's web client (descriptor.client): its entry page and every file, by name. */
@@ -227,7 +249,7 @@ function audience(value: unknown): string | null {
 	return value.replace(/_/g, ' ');
 }
 
-function trackOf(kind: Track['track'], row: Row, pinnedKey: string, release: Row | null, deployments: Row[]): Track {
+function trackOf(kind: Track['track'], row: Row, pinnedKey: string, release: Row | null, deployments: Row[], site: string): Track {
 	const dep = deployments.find(d => d.slug === row.slug && d.track === (kind === 'production' ? 'production' : 'test') && d.releaseId === row.releaseId);
 	return {
 		track: kind,
@@ -239,12 +261,14 @@ function trackOf(kind: Track['track'], row: Row, pinnedKey: string, release: Row
 		audience: audience(row.audience),
 		deployment: dep ? { status: String(dep.status), reason: dep.reason ?? null, updatedAt: dep.updatedAt ?? null } : null,
 		platforms: platformsOf(release),
-		packages: packagesOf(release)
+		packages: packagesOf(release),
+		downloads: kind === 'production' ? downloadsOf(row, site) : [],
+		primaryDownload: kind === 'production' && row.primaryDownload ? String(row.primaryDownload) : null
 	};
 }
 
 /** Production, Test and Preview for each slug, from one organization-wide releases answer. */
-export function tracksBySlug(answer: ReleasesAnswer, releases: Map<string, Row>, organizationId: string | null): Map<string, Track[]> {
+export function tracksBySlug(answer: ReleasesAnswer, releases: Map<string, Row>, organizationId: string | null, site: string): Map<string, Track[]> {
 	const out = new Map<string, Track[]>();
 	const add = (slug: string, t: Track) => {
 		const list = out.get(slug) || [];
@@ -253,14 +277,14 @@ export function tracksBySlug(answer: ReleasesAnswer, releases: Map<string, Row>,
 	};
 	for (const row of answer.published || []) {
 		if (!row?.slug || !row.releaseId) continue;
-		add(row.slug, trackOf('production', row, 'publishedAt', releases.get(row.releaseId) || null, answer.deployments || []));
+		add(row.slug, trackOf('production', row, 'publishedAt', releases.get(row.releaseId) || null, answer.deployments || [], site));
 	}
 	for (const row of answer.channels || []) {
 		if (!row?.slug || !row.releaseId) continue;
 		if (organizationId && row.organizationId && row.organizationId !== organizationId) continue;
 		const kind = row.channel === 'test' ? 'test' : row.channel === 'development' ? 'preview' : null;
 		if (!kind) continue;
-		add(row.slug, trackOf(kind, row, 'updatedAt', releases.get(row.releaseId) || null, answer.deployments || []));
+		add(row.slug, trackOf(kind, row, 'updatedAt', releases.get(row.releaseId) || null, answer.deployments || [], site));
 	}
 	const order = { production: 0, test: 1, preview: 2 };
 	for (const list of out.values()) list.sort((a, b) => order[a.track] - order[b.track]);
@@ -298,7 +322,7 @@ export async function cmdGames(options: Options) {
 		await mapLimit(listing.games || [], 4, async g => {
 			const rel = await api.call<ReleasesAnswer>('kanoogi_releases', { slug: g.slug });
 			const rows = await releaseRows(api, rel);
-			tracks.set(g.slug, tracksBySlug(rel, rows, who.activeOrganizationId || null).get(g.slug) || []);
+			tracks.set(g.slug, tracksBySlug(rel, rows, who.activeOrganizationId || null, api.api).get(g.slug) || []);
 		});
 		const games = (listing.games || []).map(g => {
 			const project = projects.find(p => p.game === g.slug) || null;
@@ -343,7 +367,7 @@ export async function cmdReleases(options: Options, game: string | undefined) {
 		const last = answers[answers.length - 1];
 		const all: ReleasesAnswer = { ...first, releases: answers.flatMap(a => a.releases || []), nextCursor: last.nextCursor };
 		const rows = await releaseRows(api, all);
-		const tracks = tracksBySlug(all, rows, who.activeOrganizationId || null).get(game) || [];
+		const tracks = tracksBySlug(all, rows, who.activeOrganizationId || null, api.api).get(game) || [];
 		const submission = (all.submissions || []).find(s => s.slug === game) || null;
 		return {
 			game,
@@ -360,6 +384,7 @@ export async function cmdReleases(options: Options, game: string | undefined) {
 				profiles: Array.isArray(r.profiles) ? r.profiles.map(String) : [],
 				platforms: platformsOf(r),
 				packages: packagesOf(r),
+				downloads: downloadsOf((all.published || []).find(p => p.releaseId === r.releaseId && p.slug === game), api.api),
 				client: clientOf(r)
 			})),
 			nextCursor: all.nextCursor,
