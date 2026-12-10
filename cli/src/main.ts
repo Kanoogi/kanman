@@ -100,7 +100,9 @@ export async function run(argv: string[]): Promise<number> {
 			cursor: values.cursor || null,
 			all: !!values.all,
 			// The browser URL goes to stderr, so --json's stdout stays one JSON document.
-			onUrl: url => process.stderr.write(`Opening your browser to sign in. If it does not open, visit:\n  ${url}\n`)
+			onUrl: url => process.stderr.write(values['no-browser']
+				? `Open this address in a browser to sign in:\n  ${url}\n`
+				: `Opening your browser to sign in. If it does not open, visit:\n  ${url}\n`)
 		};
 		const arg = positionals[1];
 		let result: { organization: Organization | null; data: any };

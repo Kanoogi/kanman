@@ -39,11 +39,23 @@ for s in 16 32 128 256 512; do
 	done
 done
 echo "{\"images\":[${IMAGES%,}],\"info\":{\"version\":1,\"author\":\"xcode\"}}" > "$SET/Contents.json"
-xcrun actool "$ICONWORK/Icon.xcassets" --compile "$APP/Contents/Resources" --platform macosx \
-	--minimum-deployment-target 14.0 --app-icon AppIcon \
-	--output-partial-info-plist "$ICONWORK/icon.plist" >/dev/null
-[ -f "$APP/Contents/Resources/Assets.car" ] && [ -f "$APP/Contents/Resources/AppIcon.icns" ] \
-	|| { echo "actool did not write Assets.car and AppIcon.icns (is Xcode installed?)" >&2; exit 1; }
+ICON_NAME=1
+if xcrun --find actool >/dev/null 2>&1; then
+	xcrun actool "$ICONWORK/Icon.xcassets" --compile "$APP/Contents/Resources" --platform macosx \
+		--minimum-deployment-target 14.0 --app-icon AppIcon \
+		--output-partial-info-plist "$ICONWORK/icon.plist" >/dev/null
+	[ -f "$APP/Contents/Resources/Assets.car" ] && [ -f "$APP/Contents/Resources/AppIcon.icns" ] \
+		|| { echo "actool did not write Assets.car and AppIcon.icns" >&2; exit 1; }
+else
+	# Command Line Tools alone have no actool: ship AppIcon.icns only, and no CFBundleIconName
+	# (naming an icon the bundle has no catalog for gives the generic icon everywhere).
+	echo "    no actool (Xcode is not installed): AppIcon.icns only"
+	ICON_NAME=0
+	mkdir "$ICONWORK/AppIcon.iconset"
+	cp "$SET"/icon_*.png "$ICONWORK/AppIcon.iconset/"
+	for f in "$ICONWORK"/AppIcon.iconset/icon_*@1x.png; do mv "$f" "${f%@1x.png}.png"; done
+	iconutil -c icns "$ICONWORK/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
+fi
 rm -rf "$ICONWORK"
 VERSION="$(node -p "require('../cli/package.json').version")"
 # A new build number every build: macOS keeps the icon it drew for a bundle id and
@@ -58,7 +70,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>KanMan</string>
   <key>CFBundleExecutable</key><string>KanMan</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${BUILD}</string>
@@ -67,6 +78,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 </dict></plist>
 PLIST
+[ "$ICON_NAME" = 1 ] && /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP" >/dev/null
 echo "built $(pwd)/$APP (CLI $VERSION)"
 
