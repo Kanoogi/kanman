@@ -7,12 +7,14 @@
 //     "repo": "owner/name",                       // optional: GitHub repository
 //     "branch": "main",                           // optional: default branch otherwise
 //     "paths": ["engine/", "web/src/"],           // optional: only commits touching these count
-//     "pathsFrom": "tools/game-paths.json"        // optional: every "paths" list in that JSON file
+//     "pathsFrom": "tools/game-paths.json#/units" // optional: every "paths" list under that part of a JSON file
 //   }
 //
 // paths is for a game that shares its repo with other things (a monorepo). pathsFrom lets a repo
-// that already keeps that list in a file point at it instead of restating it. Glob tails ("/**",
-// "/*") are dropped: GitHub filters commits by path prefix.
+// that already keeps that list in a file point at it instead of restating it; the part after "#" is
+// a JSON pointer (RFC 6901) to the part of the file to read, the whole file without one. GitHub
+// filters commits by path PREFIX, so a path is cut at its first wildcard ("src/**" and
+// "src/*.wgsl" both become "src").
 //
 // P2 adds the build command, the output folder and the version rule.
 import { existsSync, readFileSync } from 'node:fs';
@@ -36,7 +38,10 @@ const PATH = /^[A-Za-z0-9._\/-]+$/;
 /** "OmniServer/**" -> "OmniServer"; refuses anything that is not a plain relative path. */
 export function cleanPath(raw: string, where: string): string {
 	let p = raw.trim();
-	while (p.endsWith('/**') || p.endsWith('/*') || p.endsWith('/')) p = p.replace(/\/\*\*$|\/\*$|\/$/, '');
+	const parts = p.split('/');
+	const wild = parts.findIndex(x => /[*?[\]{}]/.test(x));
+	if (wild >= 0) p = parts.slice(0, wild).join('/');
+	p = p.replace(/\/+$/, '');
 	if (!p || !PATH.test(p) || p.split('/').includes('..') || p.startsWith('/')) throw new CliError('bad_project', `${where}: "${raw}" is not a plain path inside the repo.`);
 	return p;
 }
@@ -70,14 +75,21 @@ export function readProject(folder: string): Project {
 		paths.push(...(raw.paths as string[]).map(x => cleanPath(x, path)));
 	}
 	if (raw.pathsFrom != null) {
-		const from = cleanPath(String(raw.pathsFrom), path);
-		const file = join(dirname(path), from);
+		const [fileName, pointer = ''] = String(raw.pathsFrom).split('#', 2);
+		const file = join(dirname(path), cleanPath(fileName, path));
 		let listed: unknown;
 		try { listed = JSON.parse(readFileSync(file, 'utf8')); }
 		catch (error) { throw new CliError('bad_project', `${path}: cannot read "pathsFrom" ${file}: ${(error as Error).message}`); }
+		if (pointer) {
+			if (!pointer.startsWith('/')) throw new CliError('bad_project', `${path}: the part of "pathsFrom" after "#" must be a JSON pointer like "/units".`);
+			for (const key of pointer.slice(1).split('/').map(k => k.replace(/~1/g, '/').replace(/~0/g, '~'))) {
+				listed = listed && typeof listed === 'object' ? (listed as Record<string, unknown>)[key] : undefined;
+			}
+			if (listed === undefined) throw new CliError('bad_project', `${file} has nothing at ${pointer}.`);
+		}
 		const found: string[] = [];
 		collectPaths(listed, found);
-		if (!found.length) throw new CliError('bad_project', `${file} has no "paths" lists.`);
+		if (!found.length) throw new CliError('bad_project', `${file}${pointer ? '#' + pointer : ''} has no "paths" lists.`);
 		paths.push(...found.map(x => cleanPath(x, file)));
 	}
 	if ((raw.paths != null || raw.pathsFrom != null) && !repo) throw new CliError('bad_project', `${path}: "paths" needs "repo".`);

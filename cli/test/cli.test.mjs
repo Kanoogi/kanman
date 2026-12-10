@@ -217,11 +217,12 @@ test('games: drift counts only commits on the game\'s own paths (a game inside a
 	try {
 		const folder = mkdtempSync(join(tmpdir(), 'kanoogi-mono-'));
 		mkdirSync(join(folder, 'tools'));
-		writeFileSync(join(folder, 'tools', 'game-paths.json'), JSON.stringify({ units: { engine: { paths: ['OmniServer/**'] }, data: { paths: ['gamedata/**'] } } }));
-		writeFileSync(join(folder, 'kanoogi.json'), JSON.stringify({ game: 'rock-war', repo: 'acme/mono', pathsFrom: 'tools/game-paths.json' }));
+		writeFileSync(join(folder, 'tools', 'game-paths.json'), JSON.stringify({ units: { engine: { paths: ['OmniServer/**'] }, data: { paths: ['gamedata/*.json'] } }, elsewhere: { site: { paths: ['KanoogiMain/**'] } } }));
+		writeFileSync(join(folder, 'kanoogi.json'), JSON.stringify({ game: 'rock-war', repo: 'acme/mono', pathsFrom: 'tools/game-paths.json#/units' }));
 		const r = await run(['games', '--json', '--project', folder], { extraEnv: { KANOOGI_GITHUB_API: `http://127.0.0.1:${gh.address().port}` } });
 		assert.equal(r.code, 0, r.stderr);
 		const rock = r.json.data.games.find(g => g.slug === 'rock-war');
+		// Only the lists under /units, and gamedata/*.json is cut to its folder.
 		assert.deepEqual(rock.project.paths, ['OmniServer', 'gamedata']);
 		// The head is the newest commit on the paths, not the site-only commit.
 		assert.equal(rock.head.sha, 'c'.repeat(40));

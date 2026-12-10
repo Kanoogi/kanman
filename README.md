@@ -44,8 +44,9 @@ only commits touching them count:
 { "game": "my-game", "repo": "my-org/monorepo", "paths": ["engine/", "web/src/"] }
 ```
 
-or points at a JSON file in the repo that already lists them (`pathsFrom`: every `"paths"` list
-anywhere in that file counts). Glob tails (`/**`) are dropped; GitHub filters by path prefix.
+or points at a JSON file in the repo that already lists them: `"pathsFrom": "tools/game-paths.json#/units"`
+reads every `"paths"` list under `/units` (a JSON pointer; without `#`, the whole file). GitHub
+filters by path prefix, so each path is cut at its first wildcard (`src/*.wgsl` counts as `src`).
 
 ## Tests
 
