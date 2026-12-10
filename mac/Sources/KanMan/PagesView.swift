@@ -19,6 +19,7 @@ struct Loaded<T, Content: View>: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task(id: key) { value = nil; await reload() }
     }
 
@@ -146,6 +147,8 @@ struct SessionsBody: View {
     @EnvironmentObject var model: AppModel
     let data: JSONValue
     let reload: () -> Void
+    /// Set when the list is one game's: rows then lead with the version and room, not the game.
+    var game: String? = nil
     @State private var openLogs: String?
 
     var body: some View {
@@ -153,15 +156,32 @@ struct SessionsBody: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    if let c = data["yourCredits"]?.string { Text("Your credits: \(c)").font(.headline) }
+                    if game != nil {
+                        Text("Server sessions").font(.headline)
+                    } else if let c = data["yourCredits"]?.string {
+                        Text("Your credits: \(c)").font(.headline)
+                    }
                     Spacer()
                     Button(action: reload) { Label("Refresh", systemImage: "arrow.clockwise") }
                 }
-                if sessions.isEmpty { Text("No dedicated server sessions.").foregroundStyle(.secondary) }
+                if game != nil {
+                    Text("This game runs on Kanoogi dedicated servers, not a platform-managed service, so its logs are kept per session. Open a session's logs to read what it printed.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if sessions.isEmpty {
+                    Text(game == nil ? "No dedicated server sessions." : "This game has no server sessions yet. One appears here when a player or a preview starts its server.")
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(Array(sessions.enumerated()), id: \.offset) { _, s in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(s["slug"]?.string ?? "?").font(.headline)
+                            if game == nil {
+                                Text(s["slug"]?.string ?? "?").font(.headline)
+                            } else {
+                                Text(s["version"]?.string ?? "?").font(.headline.monospacedDigit())
+                                if let room = s["room"]?.string { Text(room).foregroundStyle(.secondary) }
+                                if let mode = s["mode"]?.string { Text(mode).font(.caption).foregroundStyle(.secondary) }
+                            }
                             Text(s["status"]?.string ?? "").foregroundStyle(s["status"]?.string == "running" ? .green : .secondary)
                             Spacer()
                             Text(When.short(s["startedAt"]?.string ?? s["createdAt"]?.string)).font(.caption).foregroundStyle(.secondary)
@@ -178,7 +198,7 @@ struct SessionsBody: View {
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 8).fill(.background.secondary))
                 }
-                if let time = data["serverTime"] {
+                if game == nil, let time = data["serverTime"] {
                     DisclosureGroup("Server time, last 30 days") { JSONTree(value: time) }
                 }
             }
@@ -190,6 +210,25 @@ struct SessionsBody: View {
 struct HealthAndLogs: View {
     @EnvironmentObject var model: AppModel
     let slug: String
+
+    var body: some View {
+        // Health decides what follows: service logs for a platform-managed game, the game's own
+        // server sessions for a game on dedicated servers (it has no service logs to ask for).
+        Loaded(key: "health/\(slug)", load: { try await model.health(slug) }) { data, reload in
+            if data["health"]?["managed"]?.string == "no" {
+                DedicatedGame(slug: slug, health: data, reload: reload)
+            } else {
+                ManagedGame(slug: slug, health: data, reload: reload)
+            }
+        }
+    }
+}
+
+struct ManagedGame: View {
+    @EnvironmentObject var model: AppModel
+    let slug: String
+    let health: JSONValue
+    let reload: () -> Void
     @State private var track = "production"
     @State private var minutes = 60
     @State private var severity = "DEFAULT"
@@ -197,9 +236,7 @@ struct HealthAndLogs: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Loaded(key: "health/\(slug)", load: { try await model.health(slug) }) { data, reload in
-                    HealthBody(data: data, reload: reload, track: $track)
-                }
+                HealthBody(data: health, reload: reload, track: $track)
                 Divider()
                 HStack {
                     Text("Logs").font(.headline)
@@ -217,6 +254,19 @@ struct HealthAndLogs: View {
                 .frame(minHeight: 200)
             }
             .padding(16)
+        }
+    }
+}
+
+struct DedicatedGame: View {
+    @EnvironmentObject var model: AppModel
+    let slug: String
+    let health: JSONValue
+    let reload: () -> Void
+
+    var body: some View {
+        Loaded(key: "sessions/\(model.activeOrganization?.id ?? "")/\(slug)", load: { try await model.sessions(slug) }) { data, reloadSessions in
+            SessionsBody(data: data, reload: reloadSessions, game: slug)
         }
     }
 }
@@ -263,8 +313,17 @@ struct LogLines: View {
     var body: some View {
         let entries = data["entries"]?.array ?? data["lines"]?.array ?? []
         VStack(alignment: .leading, spacing: 2) {
-            if data["available"]?.string == "no" { Text("Logs are not available for this game.").foregroundStyle(.secondary) }
-            if entries.isEmpty { Text("No log lines in this window.").foregroundStyle(.secondary) }
+            if entries.isEmpty {
+                if data["sessionId"] != nil {
+                    Text(data["available"]?.string == "no"
+                         ? "The server no longer has this session's lines. It keeps only the most recent sessions, and none across a restart."
+                         : "This session printed nothing.").foregroundStyle(.secondary)
+                } else if data["available"]?.string == "no" {
+                    Text("Logs are not available for this game.").foregroundStyle(.secondary)
+                } else {
+                    Text("No log lines in this window.").foregroundStyle(.secondary)
+                }
+            }
             ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
                 if let line = e.string {
                     Text(line).font(.caption.monospaced()).textSelection(.enabled)

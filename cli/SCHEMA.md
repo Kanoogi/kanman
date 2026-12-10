@@ -30,8 +30,10 @@ Failure:
 | 3 | not signed in, or the sign-in expired or was revoked: run `kanoogi login` |
 
 Error codes include `not_signed_in`, `signin_expired`, `access_denied`, `login_timeout`,
-`unknown_org`, `network`, `forbidden`, `usage`, and any code the publishing API returns
-(`not_found`, `unauthorized`, `forbidden`, …). Messages are for people; branch on the code.
+`unknown_org`, `network`, `forbidden`, `usage`, `not_managed`, and any code the publishing API
+returns (`not_found`, `unauthorized`, `forbidden`, …). Messages are for people; branch on the code.
+An API message is passed on with its tool names turned into this CLI's commands and the
+organization id dropped.
 
 `organization` is the publisher the answer is about: `--org`, else the one chosen on the
 Kanoogi page at sign-in. Login and logout carry `null`.
@@ -99,7 +101,7 @@ These are the publishing API's answers, unchanged, under `data`. Their shape is 
 |---|---|
 | `sessions [game]` | `kanoogi_server_sessions` (`sessions`, `serverTime`, `yourCredits`, …) |
 | `health <game>` | `{ game, health: kanoogi_game_health, testUsage: kanoogi_test_usage \| { unavailable } }` |
-| `logs <game>` | `kanoogi_game_logs` (`entries`, `available`, `truncated`, …) |
+| `logs <game>` | `kanoogi_game_logs` (`entries`, `available`, `truncated`, …). Only for a platform-managed game: health is asked first, and a game whose health says `managed: false` fails with `not_managed` (its logs are per session: `sessions <game>`, then `logs --session <id>`) |
 | `logs --session <id>` | `kanoogi_server_session_logs` |
 | `support list` | `kanoogi_support_list` (`items`, `nextCursor`) |
 | `support get <ticket>` | `{ ticket: kanoogi_support_get, messages: kanoogi_support_messages }` |

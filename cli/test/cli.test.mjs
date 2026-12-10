@@ -146,6 +146,38 @@ test('servers, health, logs and support answer under data', async () => {
 	assert.deepEqual(Object.keys(get.json.data).sort(), ['messages', 'ticket']);
 });
 
+test('a game on dedicated servers: logs sends it to its sessions, never asks for service logs', async () => {
+	standin.state.calls.length = 0;
+	const l = await run(['logs', 'dedicated-game', '--json']);
+	assert.equal(l.code, 1);
+	assert.equal(l.json.ok, false);
+	assert.equal(l.json.error.code, 'not_managed');
+	assert.match(l.json.error.message, /kanoogi sessions dedicated-game/);
+	assert.doesNotMatch(l.json.error.message, /kanoogi_|org_/);
+	assert.deepEqual(standin.state.calls.map(c => c.tool), ['kanoogi_game_health']);
+	// Its sessions, by game, and a session's log with nothing left on the host.
+	const s = await run(['sessions', 'dedicated-game', '--json']);
+	assert.deepEqual(s.json.data.sessions.map(x => x.sessionId), [`ses_${'d'.repeat(32)}`]);
+	assert.equal(standin.state.calls.at(-1).input.slug, 'dedicated-game');
+	const none = await run(['sessions', 'rock-war', '--json']);
+	assert.deepEqual(none.json.data.sessions, []);
+	const sl = await run(['logs', '--session', `ses_${'d'.repeat(32)}`, '--json']);
+	assert.equal(sl.json.data.available, false);
+	assert.deepEqual(sl.json.data.lines, []);
+	// A managed game still reads its service logs.
+	standin.state.calls.length = 0;
+	const m = await run(['logs', 'rock-war', '--json']);
+	assert.equal(m.json.ok, true);
+	assert.deepEqual(standin.state.calls.map(c => c.tool), ['kanoogi_game_health', 'kanoogi_game_logs']);
+});
+
+test("an API refusal reaches a person without the API's tool names or the organization id", async () => {
+	const r = await run(['logs', 'refusing-game', '--json']);
+	assert.equal(r.json.error.code, 'not_found');
+	assert.doesNotMatch(r.json.error.message, /kanoogi_|org_|as organization/);
+	assert.match(r.json.error.message, /"kanoogi logs --session" \(sessionIds from "kanoogi sessions"\)\.$/);
+});
+
 test('renewal under load: eight commands at once, each renewing, never reuse a refresh token', async () => {
 	// A one-second access token: every command below finds it due and renews it.
 	standin.state.accessTtl = 1;

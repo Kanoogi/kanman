@@ -333,7 +333,15 @@ export async function cmdLogs(options: Options, game: string | undefined) {
 	if (options.minutes) input.minutes = options.minutes;
 	if (options.limit) input.limit = options.limit;
 	if (options.severity) input.severity = options.severity.toUpperCase();
-	return using(options, api => api.call('kanoogi_game_logs', input));
+	return using(options, async api => {
+		// Service logs exist only for a platform-managed game. Ask health first, and send a game on
+		// dedicated servers to its sessions instead of asking for logs the API would refuse.
+		const health = await api.call<{ managed?: boolean }>('kanoogi_game_health', { slug: game });
+		if (health && health.managed === false) {
+			throw new CliError('not_managed', `${game} runs on dedicated servers, not a platform-managed service, so its logs are per session: list them with "kanoogi sessions ${game}", then read one with "kanoogi logs --session <id>".`);
+		}
+		return api.call('kanoogi_game_logs', input);
+	});
 }
 
 export async function cmdSupport(options: Options, sub: string | undefined, ticket: string | undefined) {

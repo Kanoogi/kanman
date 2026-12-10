@@ -102,8 +102,8 @@ final class AppModel: ObservableObject {
     func releases(_ slug: String) async throws -> ReleasesData {
         try await CLI.run(["releases", slug, "--all"] + orgArgs, as: ReleasesData.self).data
     }
-    func sessions() async throws -> JSONValue {
-        try await CLI.run(["sessions"] + orgArgs, as: JSONValue.self).data
+    func sessions(_ slug: String? = nil) async throws -> JSONValue {
+        try await CLI.run(["sessions"] + (slug.map { [$0] } ?? []) + orgArgs, as: JSONValue.self).data
     }
     func health(_ slug: String) async throws -> JSONValue {
         try await CLI.run(["health", slug] + orgArgs, as: JSONValue.self).data

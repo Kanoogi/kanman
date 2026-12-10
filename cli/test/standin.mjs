@@ -33,6 +33,7 @@ export async function startStandin({ accessTtl = 3600 } = {}) {
 		refreshCalls: 0,
 		revoked: [],
 		lastOrgHeader: null,
+		calls: [],              // every MCP tool called, in order: {tool, input}
 		accessTtl
 	};
 
@@ -83,11 +84,34 @@ export async function startStandin({ accessTtl = 3600 } = {}) {
 				published: forGame ? [{ slug: 'rock-war', publisherId: org.id, releaseId: REL_PROD, version: '0.4.1', publishedAt: '2026-12-08T10:00:00.000Z', audience: 'public' }] : []
 			});
 		});
-		server.registerTool('kanoogi_server_sessions', { inputSchema: { slug: z.string().optional(), sessionId: z.string().optional() } }, async () => answer({ sessions: [], serverTime: { games: [] }, yourCredits: 10 }));
-		server.registerTool('kanoogi_game_health', { inputSchema: { slug: z.string() } }, async ({ slug }) => answer({ slug, tracks: [{ track: 'production', status: 'ready' }] }));
+		// 'dedicated-game' is not platform-managed: health says so, and service logs are refused
+		// in the live server's own words (MCP tool names and the organization id included).
+		const DEDICATED = 'dedicated-game';
+		const SESSION = { sessionId: `ses_${'d'.repeat(32)}`, slug: DEDICATED, version: '0.1.0', mode: 'test', room: 'world-1', status: 'stopped', createdAt: '2026-12-07T15:44:39.876Z' };
+		const seen = (tool, input) => { state.calls.push({ tool, input }); };
+		server.registerTool('kanoogi_server_sessions', { inputSchema: { slug: z.string().optional(), sessionId: z.string().optional() } }, async input => {
+			seen('kanoogi_server_sessions', input);
+			const sessions = !input.slug || input.slug === DEDICATED ? [SESSION] : [];
+			return answer({ sessions, serverTime: { games: [] }, yourCredits: 10 });
+		});
+		server.registerTool('kanoogi_game_health', { inputSchema: { slug: z.string() } }, async ({ slug }) => {
+			seen('kanoogi_game_health', { slug });
+			if (slug === DEDICATED) return answer({ slug, managed: false, deployments: [], note: 'This game has no platform-managed service. kanoogi_server_sessions lists its sessions.' });
+			return answer({ slug, managed: true, tracks: [{ track: 'production', status: 'ready' }] });
+		});
 		server.registerTool('kanoogi_test_usage', { inputSchema: { slug: z.string() } }, async ({ slug }) => answer({ slug, versions: [] }));
-		server.registerTool('kanoogi_game_logs', { inputSchema: { slug: z.string(), track: z.string().optional(), minutes: z.number().optional(), limit: z.number().optional(), severity: z.string().optional() } }, async input => answer({ ...input, entries: [{ timestamp: '2026-12-09T00:00:00Z', severity: 'INFO', text: 'hello' }] }));
-		server.registerTool('kanoogi_server_session_logs', { inputSchema: { sessionId: z.string(), limit: z.number().optional() } }, async ({ sessionId }) => answer({ sessionId, lines: ['up'] }));
+		server.registerTool('kanoogi_game_logs', { inputSchema: { slug: z.string(), track: z.string().optional(), minutes: z.number().optional(), limit: z.number().optional(), severity: z.string().optional() } }, async input => {
+			seen('kanoogi_game_logs', input);
+			if (input.slug === DEDICATED || input.slug === 'refusing-game') {
+				return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code: 'not_found', message: `This game has no platform-managed service to read logs from. For a game on Kanoogi dedicated servers, read a session's lines with kanoogi_server_session_logs (sessionIds from kanoogi_server_sessions). (as organization ${org.id})` }) }] };
+			}
+			return answer({ ...input, entries: [{ timestamp: '2026-12-09T00:00:00Z', severity: 'INFO', text: 'hello' }] });
+		});
+		server.registerTool('kanoogi_server_session_logs', { inputSchema: { sessionId: z.string(), limit: z.number().optional() } }, async ({ sessionId }) => {
+			seen('kanoogi_server_session_logs', { sessionId });
+			if (sessionId === SESSION.sessionId) return answer({ sessionId, slug: DEDICATED, status: 'stopped', available: false, lines: [], note: "The host no longer has this session's lines." });
+			return answer({ sessionId, lines: ['up'] });
+		});
 		server.registerTool('kanoogi_support_list', { inputSchema: { status: z.string().optional(), cursor: z.string().optional(), limit: z.number().optional() } }, async () => answer({ tickets: [], nextCursor: null }));
 		server.registerTool('kanoogi_support_get', { inputSchema: { ticketId: z.string() } }, async ({ ticketId }) => answer({ ticketId, status: 'new' }));
 		server.registerTool('kanoogi_support_messages', { inputSchema: { ticketId: z.string() } }, async ({ ticketId }) => answer({ ticketId, messages: [] }));
