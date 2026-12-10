@@ -187,3 +187,54 @@ test('human output', async () => {
 	assert.match(r.stdout, /TEST\s+0\.4\.3\s+bbbbbbb/);
 	mkdirSync(env.KANOOGI_STATE_DIR, { recursive: true });
 });
+
+test('games: drift counts only commits on the game\'s own paths (a game inside a monorepo)', async () => {
+	// A fake GitHub: four commits on main, two on the game's paths after Production's date.
+	const { createServer } = await import('node:http');
+	const commits = [
+		{ sha: 'c'.repeat(40), date: '2026-12-09T09:00:00Z', file: 'OmniServer/main.cpp', message: 'engine fix' },
+		{ sha: 'd'.repeat(40), date: '2026-12-09T08:00:00Z', file: 'KanoogiMain/site.js', message: 'site only' },
+		{ sha: 'e'.repeat(40), date: '2026-12-08T12:00:00Z', file: 'gamedata/units.json', message: 'unit data' },
+		{ sha: 'f'.repeat(40), date: '2026-11-10T00:00:00Z', file: 'gamedata/old.json', message: 'before the release' }
+	];
+	const seen = [];
+	const gh = createServer((req, res) => {
+		const u = new URL(req.url, 'http://x');
+		seen.push(u.pathname + u.search);
+		res.setHeader('Content-Type', 'application/json');
+		if (u.pathname === '/repos/acme/mono') return res.end(JSON.stringify({ default_branch: 'main' }));
+		if (u.pathname === '/repos/acme/mono/commits') {
+			const path = u.searchParams.get('path') || '';
+			const since = u.searchParams.get('since');
+			let list = commits.filter(c => !path || c.file === path || c.file.startsWith(path + '/'));
+			if (since) list = list.filter(c => c.date >= since);
+			list = list.slice(0, Number(u.searchParams.get('per_page') || 30));
+			return res.end(JSON.stringify(list.map(c => ({ sha: c.sha, commit: { message: c.message, committer: { date: c.date } } }))));
+		}
+		res.statusCode = 404; res.end('{}');
+	});
+	await new Promise(r => gh.listen(0, '127.0.0.1', r));
+	try {
+		const folder = mkdtempSync(join(tmpdir(), 'kanoogi-mono-'));
+		mkdirSync(join(folder, 'tools'));
+		writeFileSync(join(folder, 'tools', 'game-paths.json'), JSON.stringify({ units: { engine: { paths: ['OmniServer/**'] }, data: { paths: ['gamedata/**'] } } }));
+		writeFileSync(join(folder, 'kanoogi.json'), JSON.stringify({ game: 'rock-war', repo: 'acme/mono', pathsFrom: 'tools/game-paths.json' }));
+		const r = await run(['games', '--json', '--project', folder], { extraEnv: { KANOOGI_GITHUB_API: `http://127.0.0.1:${gh.address().port}` } });
+		assert.equal(r.code, 0, r.stderr);
+		const rock = r.json.data.games.find(g => g.slug === 'rock-war');
+		assert.deepEqual(rock.project.paths, ['OmniServer', 'gamedata']);
+		// The head is the newest commit on the paths, not the site-only commit.
+		assert.equal(rock.head.sha, 'c'.repeat(40));
+		const prod = rock.tracks.find(t => t.track === 'production');
+		// Production's release (made 2026-11-20) records a commit, but with paths the count is by date: c and e.
+		assert.deepEqual(prod.waiting, { kind: 'commits', count: 2, capped: false, byDate: true });
+		assert.ok(seen.every(s => !s.includes('/compare/')), 'no compare: it cannot filter by path');
+		// A path that leaves the repo is refused.
+		writeFileSync(join(folder, 'kanoogi.json'), JSON.stringify({ game: 'rock-war', repo: 'acme/mono', paths: ['../etc'] }));
+		const bad = await run(['games', '--json', '--project', folder]);
+		assert.notEqual(bad.code, 0);
+		assert.equal(bad.json.error.code, 'bad_project');
+	} finally {
+		gh.close();
+	}
+});

@@ -239,7 +239,7 @@ export async function cmdGames(options: Options) {
 				name: g.name,
 				environments: (listing.environments || []).filter(e => e.gameId === g.id).map(e => e.name),
 				tracks: tracks.get(g.slug) || [] as Track[],
-				project: project ? { path: project.path, repo: project.repo, branch: project.branch } : null,
+				project: project ? { path: project.path, repo: project.repo, branch: project.branch, paths: project.paths } : null,
 				head: null as Head | null,
 				repoProblem: null as string | null
 			};
@@ -247,12 +247,12 @@ export async function cmdGames(options: Options) {
 		await Promise.all(games.map(async g => {
 			const project = projects.find(p => p.game === g.slug);
 			if (!project?.repo) return;
-			const h = await repoHead(project.repo, project.branch);
+			const h = await repoHead(project.repo, project.branch, project.paths);
 			g.head = h.head;
 			g.repoProblem = h.problem;
 			if (!h.head) return;
 			await Promise.all(g.tracks.map(async t => {
-				t.waiting = await waiting(project.repo!, h.head!.branch, { commit: t.commit, madeAt: t.madeAt });
+				t.waiting = await waiting(project.repo!, h.head!.branch, { commit: t.commit, madeAt: t.madeAt }, project.paths);
 			}));
 		}));
 		const unknownProjects = projects.filter(p => !games.some(g => g.slug === p.game)).map(p => ({ path: p.path, game: p.game }));

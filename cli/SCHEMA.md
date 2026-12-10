@@ -56,7 +56,7 @@ Times are ISO 8601 strings. A commit is a full 40-character SHA.
 ```
 { games: [ { id, slug, name, environments: [string],
              tracks: [Track],
-             project: { path, repo: "owner/name"|null, branch: string|null } | null,
+             project: { path, repo: "owner/name"|null, branch: string|null, paths: string[] } | null,
              head: { branch, sha, date, subject } | null,
              repoProblem: string|null } ],
   unknownProjects: [ { path, game } ] }
@@ -86,7 +86,9 @@ Times are ISO 8601 strings. A commit is a full 40-character SHA.
 `{ kind: "commits", count, capped, byDate }` · `{ kind: "diverged", ahead }` · `{ kind: "repo_behind", count }` · `{ kind: "unknown", reason }`
 
 `byDate: true` means the release records no commit, so `count` is the commits made on the branch
-since the release was registered. `capped: true` means at least `count`.
+since the release was registered. `capped: true` means at least `count`. When the project names
+`paths`, `count` is always by date and counts only commits touching those paths (`project.paths`;
+empty means the whole repo), and `head` is the newest such commit.
 
 ### The server's own answers
 

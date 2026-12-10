@@ -37,6 +37,16 @@ KanMan for Mac needs Node 20 or newer on the Mac for now (it finds Homebrew's or
 on that branch each track has not shipped. Private repos are read with `GITHUB_TOKEN` or the
 GitHub CLI's sign-in (`gh auth login`).
 
+A game that shares its repo with other things (a monorepo) names the paths that are the game, so
+only commits touching them count:
+
+```json
+{ "game": "my-game", "repo": "my-org/monorepo", "paths": ["engine/", "web/src/"] }
+```
+
+or points at a JSON file in the repo that already lists them (`pathsFrom`: every `"paths"` list
+anywhere in that file counts). Glob tails (`/**`) are dropped; GitHub filters by path prefix.
+
 ## Tests
 
 ```bash
