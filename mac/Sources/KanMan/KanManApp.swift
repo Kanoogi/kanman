@@ -1,8 +1,14 @@
 import SwiftUI
+import Sparkle
 
 @main
 struct KanManApp: App {
     @StateObject private var model = AppModel()
+    /// Sparkle: checks the feed named in Info.plist (SUFeedURL) once a day and on demand, and offers
+    /// a newer KanMan. A build with no feed (a local ./build_app.sh) never checks.
+    private let updater = SPUStandardUpdaterController(
+        startingUpdater: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil,
+        updaterDelegate: nil, userDriverDelegate: nil)
 
     var body: some Scene {
         WindowGroup("KanMan") {
@@ -12,6 +18,10 @@ struct KanManApp: App {
                 .task { await model.start() }
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates(nil) }
+                    .disabled(Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil)
+            }
             CommandGroup(after: .newItem) {
                 Button("Refresh") { Task { await model.refreshGames() } }
                     .keyboardShortcut("r")

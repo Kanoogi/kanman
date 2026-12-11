@@ -11,12 +11,14 @@ import { fileURLToPath } from 'node:url';
 import { startStandin, REL_PROD, REL_TEST, REL_OLD } from './standin.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'kanoogi.mjs');
+// KANOOGI_TEST_BIN=dist/sea/kanoogi runs every test against the single-file binary instead.
+const BIN = process.env.KANOOGI_TEST_BIN || null;
 let standin;
 let env;
 
 function run(args, { extraEnv = {}, onStderr } = {}) {
 	return new Promise(resolve => {
-		const child = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...extraEnv } });
+		const child = spawn(BIN || process.execPath, BIN ? args : [CLI, ...args], { env: { ...env, ...extraEnv } });
 		let stdout = '', stderr = '';
 		child.stdout.on('data', c => { stdout += c; });
 		child.stderr.on('data', c => { stderr += c; onStderr?.(stderr); });

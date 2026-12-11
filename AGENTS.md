@@ -31,15 +31,17 @@ what it does and how a publisher uses it.
 | `cli/src/oauth.ts`, `credentials.ts` | browser sign-in (OAuth with PKCE), refresh, where it is kept |
 | `cli/src/project.ts`, `drift.ts` | `kanoogi.json` game folders, and "commits to ship" from GitHub |
 | `cli/test/` | the tests, and `standin.mjs`: a local fake of Kanoogi's API and sign-in |
-| `mac/Sources/KanMan/CLI.swift` | finds Node and the bundled CLI, runs it, decodes the envelope |
+| `mac/Sources/KanMan/CLI.swift` | runs the bundled CLI binary (or `KANMAN_CLI`), decodes the envelope |
 | `mac/Sources/KanMan/AppModel.swift` | app state: sign-in, publisher, game folders |
 | `mac/Sources/KanMan/*View.swift` | the pages |
-| `mac/build_app.sh` | builds the CLI and the app into `KanMan.app`; `--install` puts it in /Applications |
+| `mac/build_app.sh` | builds the CLI binary (`cli/build-sea.mjs`: Node + the CLI in one file) and the app, with Sparkle, into `KanMan.app`; `--install` puts it in /Applications |
+| `mac/package_release.sh` | the release: Developer ID signing, notarization, the store's `.pkg`, the signed Sparkle update; `--feed` publishes the update on GitHub Releases (README, "Shipping a version") |
 
 ## Build and test
 
 ```bash
 cd cli && npm ci && npm test          # typecheck, bundle to dist/kanoogi.mjs, run every test
+cd cli && npm run test:sea            # the same tests against the single-file binary (macOS)
 cd mac && swift build                 # compile the app only
 cd mac && ./build_app.sh --install    # the real app, installed and opened
 ```
@@ -57,7 +59,7 @@ KANOOGI_API=<address> KANOOGI_CREDENTIAL_STORE=file KANOOGI_STATE_DIR=/tmp/kanma
 ```
 
 The Mac app takes the same variables, plus `KANMAN_CLI=<path to dist/kanoogi.mjs>` to run a CLI
-you are working on instead of the bundled one, and `KANMAN_NODE` to pick Node:
+(or a `kanoogi` binary) you are working on instead of the bundled one, and `KANMAN_NODE` to pick the Node that runs a `.mjs`:
 
 ```bash
 KANMAN_CLI=$PWD/cli/dist/kanoogi.mjs KANOOGI_API=<address> mac/KanMan.app/Contents/MacOS/KanMan

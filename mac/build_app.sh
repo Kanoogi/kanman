@@ -1,25 +1,37 @@
 #!/bin/bash
-# Build KanMan.app: the SwiftUI app with the kanoogi CLI (cli/dist/kanoogi.mjs) inside it.
+# Build KanMan.app: the SwiftUI app, the kanoogi CLI as one executable with Node inside it
+# (Contents/MacOS/kanoogi), and Sparkle (Contents/Frameworks).
 #   ./build_app.sh            build ./KanMan.app
 #   ./build_app.sh --install  build, then replace /Applications/KanMan.app and open it
-# Signed ad hoc for now; Developer ID signing and notarization are P4.
+# Signed ad hoc and with no update feed: a build for this Mac. package_release.sh makes the
+# signed, notarized build users install, and sets KANMAN_FEED_URL + KANMAN_SU_PUBLIC_KEY.
+# Building needs Node 22 or newer, which is embedded in the CLI (KANMAN_BUILD_NODE picks which one;
+# a release should embed an LTS Node). Running KanMan needs no Node.
 set -euo pipefail
 cd "$(dirname "$0")"
 INSTALL=0
 [ "${1:-}" = "--install" ] && INSTALL=1
 
 echo "==> CLI"
-(cd ../cli && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run build --silent)
+(cd ../cli && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run build --silent && "${KANMAN_BUILD_NODE:-node}" build-sea.mjs)
+file ../cli/dist/sea/kanoogi | grep -q arm64 || { echo "the CLI binary is not arm64" >&2; exit 1; }
 
 echo "==> app"
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/KanMan"
+# arm64 on purpose: a shell running under Rosetta otherwise builds x86_64 without a word.
+arch -arm64 swift build -c release
+BIN="$(arch -arm64 swift build -c release --show-bin-path)/KanMan"
+file "$BIN" | grep -q arm64 || { echo "built binary is not arm64: $(file "$BIN")" >&2; exit 1; }
+SPARKLE_FW="$(find .build -maxdepth 6 -type d -name Sparkle.framework -path '*artifacts*' | head -1)"
+[ -n "$SPARKLE_FW" ] || { echo "Sparkle.framework not found in .build" >&2; exit 1; }
 
 APP=KanMan.app
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/KanMan"
-cp ../cli/dist/kanoogi.mjs "$APP/Contents/Resources/kanoogi.mjs"
+cp ../cli/dist/sea/kanoogi "$APP/Contents/MacOS/kanoogi"
+# Sparkle is a framework and travels inside the bundle, or the app dies at launch on any other Mac.
+cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/KanMan" 2>/dev/null || true
 
 echo "==> icon"
 ICONWORK="$(mktemp -d)"
@@ -78,8 +90,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 </dict></plist>
 PLIST
+# The update feed and the key its archives must be signed with are BUILT IN, never read at run
+# time: a feed that could be pointed elsewhere would make the signature pointless.
+if [ -n "${KANMAN_FEED_URL:-}" ]; then
+	[ -n "${KANMAN_SU_PUBLIC_KEY:-}" ] || { echo "KANMAN_FEED_URL needs KANMAN_SU_PUBLIC_KEY" >&2; exit 1; }
+	PB=/usr/libexec/PlistBuddy
+	$PB -c "Add :SUFeedURL string $KANMAN_FEED_URL" "$APP/Contents/Info.plist"
+	$PB -c "Add :SUPublicEDKey string $KANMAN_SU_PUBLIC_KEY" "$APP/Contents/Info.plist"
+	$PB -c "Add :SUEnableAutomaticChecks bool true" "$APP/Contents/Info.plist"
+	$PB -c "Add :SUScheduledCheckInterval integer 86400" "$APP/Contents/Info.plist"
+fi
 [ "$ICON_NAME" = 1 ] && /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$APP/Contents/Info.plist"
-codesign --force --sign - "$APP" >/dev/null
+codesign --force --deep --sign - "$APP" >/dev/null
 echo "built $(pwd)/$APP (CLI $VERSION)"
 
 if [ "$INSTALL" = 1 ]; then

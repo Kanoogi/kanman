@@ -13,13 +13,23 @@ enum CLI {
         var needsSignIn: Bool { ["not_signed_in", "signin_expired"].contains(code) }
     }
 
-    /// The CLI file: the copy inside the app, else KANMAN_CLI (development).
-    static var script: String? {
-        if let env = ProcessInfo.processInfo.environment["KANMAN_CLI"], FileManager.default.fileExists(atPath: env) { return env }
-        return Bundle.main.path(forResource: "kanoogi", ofType: "mjs")
-    }
+    /// How to start the CLI: an executable and the arguments that come before the command.
+    /// KANMAN_CLI (a dist/kanoogi.mjs you are working on, run with Node) wins; otherwise the
+    /// single-file binary inside the app (Contents/MacOS/kanoogi, Node built in), so a user needs
+    /// no Node. An older build that carries only Resources/kanoogi.mjs still runs with Node.
+    static let launcher: (exe: String, prefix: [String])? = {
+        let env = ProcessInfo.processInfo.environment
+        let fm = FileManager.default
+        if let dev = env["KANMAN_CLI"], fm.fileExists(atPath: dev) {
+            if dev.hasSuffix(".mjs") || dev.hasSuffix(".js") { return node.map { ($0, [dev]) } }
+            return fm.isExecutableFile(atPath: dev) ? (dev, []) : nil
+        }
+        if let bin = Bundle.main.path(forAuxiliaryExecutable: "kanoogi"), fm.isExecutableFile(atPath: bin) { return (bin, []) }
+        if let mjs = Bundle.main.path(forResource: "kanoogi", ofType: "mjs") { return node.map { ($0, [mjs]) } }
+        return nil
+    }()
 
-    /// Node 20 or newer. P1 uses the Node already on the Mac; P4 bundles a single-file binary.
+    /// Node 20 or newer, only for KANMAN_CLI=<.mjs> (development). KANMAN_NODE picks one.
     static let node: String? = {
         let fm = FileManager.default
         if let env = ProcessInfo.processInfo.environment["KANMAN_NODE"], fm.isExecutableFile(atPath: env) { return env }
@@ -29,26 +39,13 @@ enum CLI {
             let sorted = versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
             candidates += sorted.map { "\(nvm)/\($0)/bin/node" }
         }
-        if let found = candidates.first(where: { fm.isExecutableFile(atPath: $0) }) { return found }
-        // Last resort: whatever a login shell finds.
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = ["-l", "-c", "command -v node"]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        try? p.run()
-        p.waitUntilExit()
-        let path = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return fm.isExecutableFile(atPath: path) ? path : nil
+        return candidates.first(where: { fm.isExecutableFile(atPath: $0) })
     }()
 
     /// Run `kanoogi <args> --json` and decode `data` as T.
     static func run<T: Decodable>(_ args: [String], as type: T.Type = T.self) async throws -> Envelope<T> {
-        guard let node else { throw Failure(code: "no_node", message: "KanMan needs Node.js 20 or newer. Install it from nodejs.org, then reopen KanMan.") }
-        guard let script else { throw Failure(code: "no_cli", message: "The kanoogi CLI is missing from KanMan.app. Reinstall KanMan.") }
-        let data = try await launch(node, [script] + args + ["--json"])
+        guard let launcher else { throw Failure(code: "no_cli", message: "The kanoogi CLI is missing from KanMan.app. Reinstall KanMan from its Kanoogi store page.") }
+        let data = try await launch(launcher.exe, launcher.prefix + args + ["--json"])
         let decoder = JSONDecoder()
         if let failed = try? decoder.decode(FailedEnvelope.self, from: data), failed.ok == false {
             throw Failure(code: failed.error.code, message: failed.error.message)
@@ -65,10 +62,10 @@ enum CLI {
         }
     }
 
-    private static func launch(_ node: String, _ args: [String]) async throws -> Data {
+    private static func launch(_ exe: String, _ args: [String]) async throws -> Data {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: node)
+            p.executableURL = URL(fileURLWithPath: exe)
             p.arguments = args
             var env = ProcessInfo.processInfo.environment
             env["NO_COLOR"] = "1"
@@ -79,7 +76,7 @@ enum CLI {
             p.standardOutput = out
             p.standardError = err
             do { try p.run() } catch {
-                cont.resume(throwing: Failure(code: "launch", message: "Could not run node: \(error.localizedDescription)"))
+                cont.resume(throwing: Failure(code: "launch", message: "Could not run the kanoogi CLI: \(error.localizedDescription)"))
                 return
             }
             // Drain both pipes to the end (a full stderr pipe would stall the CLI), then wait.

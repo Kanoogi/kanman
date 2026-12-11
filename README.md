@@ -22,10 +22,11 @@ Using an AI assistant on this repo? Point it at [AGENTS.md](AGENTS.md).
 - **A Kanoogi account that belongs to a publisher.** Sign up at kanoogi.com, then have the
   publisher's owner invite you (publisher dashboard → Members). KanMan shows only publishers your
   account is a member of; with none, there is nothing to sign in to.
-- **Node.js 20 or newer** ([nodejs.org](https://nodejs.org), or `brew install node`), and `git`.
-- **For KanMan for Mac:** macOS 14 or newer and Swift (Xcode, or the Command Line Tools:
-  `xcode-select --install`). With full Xcode the app also gets an asset-catalog icon; without it
-  the build still works.
+- **For KanMan for Mac:** a Mac with Apple silicon and macOS 14 or newer. Nothing else: the
+  app carries its own copy of the CLI, with Node inside it.
+- **For the command line on its own, or to build KanMan yourself:** Node.js 22 or newer
+  ([nodejs.org](https://nodejs.org)) and `git`; to build the app, Swift too (Xcode, or the
+  Command Line Tools: `xcode-select --install`).
 - Optional: the GitHub CLI (`gh auth login`) or `GITHUB_TOKEN`, to compare a **private** game repo
   with what is live (see "A game folder" below).
 
@@ -48,6 +49,16 @@ To type `kanoogi` instead of `node dist/kanoogi.mjs`, run `npm link` once in `cl
 
 ### 2. KanMan for Mac
 
+Get **KanMan** on the Kanoogi store (kanoogi.com → Store → KanMan, published by Kanoogi): press
+**Get**, then **Download for Mac**, and open the installer. It is signed and notarized by Apple,
+so it opens without a warning, and it needs no Node.
+
+KanMan checks for a newer version once a day, and on demand from **KanMan → Check for Updates…**.
+When one is out it offers to install it and restart. The installer puts KanMan in /Applications
+for every account on the Mac, so macOS asks for an administrator password when an update installs.
+
+To build it yourself instead (from this repo, for this Mac only, with no update check):
+
 ```bash
 cd kanman/mac
 ./build_app.sh --install          # builds the CLI and the app, puts it in /Applications, opens it
@@ -65,7 +76,7 @@ Then press **Sign in with Kanoogi** (the same browser sign-in), and use the side
 The toolbar's publisher menu switches publisher; **Account → Sign Out** signs out and revokes the
 sign-in at Kanoogi. ⌘R refreshes.
 
-To update KanMan later: `git pull`, then `./build_app.sh --install` again.
+A KanMan you built yourself does not update itself: `git pull`, then `./build_app.sh --install`.
 
 ## A game folder: `kanoogi.json`
 
@@ -106,13 +117,32 @@ then needs no sign-in. Add `--json` for a machine-readable answer ([cli/SCHEMA.m
 | "Not signed in" / exit code 3 | `kanoogi login` again (KanMan shows its sign-in screen by itself) |
 | The wrong publisher | pick it in KanMan's toolbar, or `--org <slug>`; `kanoogi orgs` lists yours |
 | No publishers at all | your account is not a member of one yet: ask its owner to invite you |
-| KanMan says it needs Node.js | install Node 20+; KanMan looks in Homebrew, `/usr/local/bin`, nvm, then your login shell. `KANMAN_NODE=/path/to/node` overrides |
+| "The kanoogi CLI is missing from KanMan.app" | install KanMan again from its store page |
 | "0 commits to ship" never changes for a private repo | `gh auth login`, or set `GITHUB_TOKEN` |
 | KanMan's icon is a grey tile in ⌘-Tab or the Dock | macOS kept an old icon: `rm "$(getconf DARWIN_USER_CACHE_DIR)com.apple.dock.iconcache"; killall Dock` |
-| macOS will not open KanMan | build it yourself with `build_app.sh` (it is signed for this Mac only); do not copy a built app from another Mac |
+| macOS will not open KanMan | install it from the store; a KanMan built with `build_app.sh` is signed for the Mac that built it only, so do not copy one to another Mac |
 
 Where the sign-in is kept: the macOS Keychain; the Secret Service (`secret-tool`) on Linux; a file
 only you can read elsewhere. `kanoogi logout` removes it and revokes it at Kanoogi.
+
+## Shipping a version of KanMan (maintainers)
+
+Needs the Mac that holds the release keys: a Developer ID Application and a Developer ID Installer
+certificate, a `notarytool` keychain profile, KanMan's Sparkle update key (login keychain, account
+`kanman`; its public half is [mac/sparkle-public-key.txt](mac/sparkle-public-key.txt)), and an
+official Node 22+ to embed. Copy [mac/release.env.example](mac/release.env.example) to
+`mac/release.env` (git ignores it) and fill it in.
+
+1. Raise `version` in `cli/package.json` (it is KanMan's version too) and land it.
+2. `cd mac && ./package_release.sh`: builds the app, signs it inside out, notarizes and staples
+   the app, then wraps it in a signed, notarized installer, and writes the signed update:
+   `mac/.release/<version>/KanMan-<version>.pkg`, `.zip` and `appcast.xml`.
+3. On Kanoogi, as the Kanoogi publisher: register a release of `kanman` for that version with the
+   pkg as its `macos-arm64` package, upload it, flag it for Test if you want to try it first,
+   then submit it. Kanoogi reviews it, then you publish it.
+4. Only once it is published: `./package_release.sh --feed`. It puts the zip, the appcast and the
+   pkg on the GitHub release `v<version>` and checks the served feed is this build's. Every
+   installed KanMan offers the update from then on. Never run it before the store has the version.
 
 ## Tests
 

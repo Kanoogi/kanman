@@ -1,2 +1,4 @@
 .build/
 KanMan.app/
+.release/
+release.env
