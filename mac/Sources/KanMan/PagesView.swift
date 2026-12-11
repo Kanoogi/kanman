@@ -76,9 +76,10 @@ struct ReleasesBody: View {
                 if data.tracks.isEmpty {
                     Text("Nothing on Production or Test.").foregroundStyle(.secondary)
                 } else {
-                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(data.tracks) { t in TrackRow(track: t) }
                     }
+                    .frame(maxWidth: 640)
                 }
                 Spacer()
                 Button(action: reload) { Label("Refresh", systemImage: "arrow.clockwise") }

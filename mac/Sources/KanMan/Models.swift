@@ -57,6 +57,11 @@ enum Waiting: Decodable, Equatable {
         case .unknown(let r): return "drift unknown: \(r)"
         }
     }
+    /// The pill's words: the same as `text`, without "(by date)".
+    var shortText: String {
+        if case .commits(let n, let capped, _) = self, n > 0 { return "\(n)\(capped ? "+" : "") commit\(n == 1 ? "" : "s") to ship" }
+        return text
+    }
     var isWaiting: Bool {
         switch self {
         case .commits(let n, _, _): return n > 0

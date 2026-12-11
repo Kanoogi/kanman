@@ -19,10 +19,15 @@ struct GamesView: View {
                 } else if model.games.isEmpty && model.gamesError == nil {
                     Text("This publisher has no games yet.").foregroundStyle(.secondary).padding(.top, 30)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 420), spacing: 14, alignment: .top)], spacing: 14) {
-                    ForEach(model.games) { g in
+                let live = model.games.filter { !$0.tracks.isEmpty }
+                let idle = model.games.filter { $0.tracks.isEmpty }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: 16, alignment: .top)], spacing: 16) {
+                    ForEach(live) { g in
                         GameCard(game: g, openReleases: { openReleases(g.slug) })
                     }
+                }
+                if !idle.isEmpty {
+                    IdleGames(games: idle, openReleases: openReleases)
                 }
                 ForEach(model.unknownProjects, id: \.path) { p in
                     Label("\(p.path) names \"\(p.game)\", which this publisher does not have.", systemImage: "exclamationmark.triangle")
@@ -53,16 +58,27 @@ struct GamesView: View {
 
     private var projectsFooter: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Divider().padding(.vertical, 6)
-            Text("Game folders").font(.headline)
+            Text("Game folders").font(.headline).foregroundStyle(.secondary).padding(.top, 8)
             Text("Add a game's folder with a kanoogi.json naming its repo to see how many commits wait to ship on each track.")
                 .font(.callout).foregroundStyle(.secondary)
-            ForEach(model.projects, id: \.self) { path in
-                HStack {
-                    Image(systemName: "folder")
-                    Text(path).font(.callout.monospaced()).textSelection(.enabled)
-                    Spacer()
-                    Button("Remove") { Task { await model.removeProject(path) } }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
+                ForEach(model.projects, id: \.self) { path in
+                    HStack(spacing: 6) {
+                        Image(systemName: "folder").foregroundStyle(.secondary)
+                        Text((path as NSString).lastPathComponent).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button { Task { await model.removeProject(path) } } label: {
+                            Image(systemName: "xmark").imageScale(.small).frame(width: 28, height: 28).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help("Stop watching \((path as NSString).abbreviatingWithTildeInPath)")
+                        .accessibilityLabel("Remove \((path as NSString).lastPathComponent)")
+                    }
+                    .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 4)
+                    .frame(minHeight: 36)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(.background.secondary))
+                    .help((path as NSString).abbreviatingWithTildeInPath)
                 }
             }
             Button {
@@ -83,50 +99,90 @@ struct GameCard: View {
     let game: Game
     let openReleases: () -> Void
 
-    private var tint: Color {
-        let w = game.tracks.compactMap(\.waiting)
-        if w.contains(where: { $0.isWaiting }) { return .orange }
-        if !w.isEmpty && w.count == game.tracks.count && w.allSatisfy(\.isLevel) { return .green }
-        return .gray
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(game.name).font(.headline)
-                    Text(game.slug).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(game.name).font(.headline).lineLimit(1).help(game.slug)
+                Spacer(minLength: 8)
+                Button(action: openReleases) {
+                    HStack(spacing: 2) { Text("Releases"); Image(systemName: "chevron.right").imageScale(.small) }
                 }
-                Spacer()
-                Button("Releases", action: openReleases).controlSize(.small)
+                .buttonStyle(.borderless)
+                .font(.callout)
             }
             if let repo = game.project?.repo {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left.forwardslash.chevron.right").foregroundStyle(.secondary)
-                    if let h = game.head {
-                        Text("\(repo)@\(h.branch)").font(.caption.monospaced())
-                        Text(String(h.sha.prefix(7))).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        Text(h.subject).font(.caption).lineLimit(1).foregroundStyle(.secondary)
-                    } else {
-                        Text(repo).font(.caption.monospaced())
-                    }
-                }
+                RepoLine(repo: repo, head: game.head)
             }
             if let p = game.repoProblem {
                 Label(p, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
             }
-            if game.tracks.isEmpty {
-                Text("Nothing on Production or Test.").foregroundStyle(.secondary).font(.callout)
-            } else {
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                    ForEach(game.tracks) { t in TrackRow(track: t) }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(game.tracks.enumerated()), id: \.element.id) { i, t in
+                    if i > 0 { Divider().padding(.vertical, 8) }
+                    TrackRow(track: t)
                 }
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.background.secondary))
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10).fill(tint).frame(width: 4)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(.background.secondary))
+    }
+}
+
+/// "DirtySniper · main · f938a4d", the full name and the last commit in its tooltip.
+struct RepoLine: View {
+    let repo: String
+    let head: Head?
+    var body: some View {
+        let short = repo.split(separator: "/").last.map(String.init) ?? repo
+        HStack(spacing: 5) {
+            Image(systemName: "arrow.triangle.branch")
+            Text(short)
+            if let h = head {
+                Text("·"); Text(h.branch)
+                Text("·"); Text(String(h.sha.prefix(7))).monospaced()
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .help(head.map { "\(repo)@\($0.branch) \($0.sha.prefix(7)): \($0.subject)" } ?? repo)
+    }
+}
+
+/// Games with nothing on Production or Test: one quiet list, not a card each.
+struct IdleGames: View {
+    let games: [Game]
+    let openReleases: (String) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Nothing live yet").font(.headline).foregroundStyle(.secondary)
+            FlowRow(games: games, openReleases: openReleases)
+        }
+        .padding(.top, 4)
+    }
+}
+
+private struct FlowRow: View {
+    let games: [Game]
+    let openReleases: (String) -> Void
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
+            ForEach(games) { g in
+                Button { openReleases(g.slug) } label: {
+                    HStack {
+                        Text(g.name).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .frame(minHeight: 36)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(.background.secondary))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("\(g.slug): open its releases")
+            }
         }
     }
 }
@@ -155,10 +211,12 @@ struct DownloadLink: View {
     var body: some View {
         if let url = URL(string: download.url) {
             Link(destination: url) {
-                Label("Download for \(download.platform)", systemImage: "arrow.down.circle")
+                Label(download.bytes == nil ? "Download for \(download.platform)" : "Download for \(download.platform) · \(Bytes.text(download.bytes))",
+                      systemImage: "arrow.down.circle")
+                    .lineLimit(1)
             }
             .font(.caption)
-            .help(download.url)
+            .help("\(download.fileName ?? download.target)\n\(download.url)")
         }
     }
 }
@@ -169,7 +227,7 @@ struct PlatformBadges: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(platforms, id: \.self) { p in
-                Label(p, systemImage: symbol(p)).labelStyle(.titleAndIcon)
+                Label(p, systemImage: Self.symbol(p)).labelStyle(.titleAndIcon)
                     .font(.caption2.bold())
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(Color.accentColor.opacity(0.15)))
@@ -178,7 +236,7 @@ struct PlatformBadges: View {
         }
         .fixedSize()
     }
-    private func symbol(_ p: String) -> String {
+    static func symbol(_ p: String) -> String {
         switch p {
         case "Web": return "globe"
         case "Mac": return "laptopcomputer"
@@ -189,35 +247,85 @@ struct PlatformBadges: View {
     }
 }
 
+/// One track: what it serves and to whom on the first line; what needs attention under it.
 struct TrackRow: View {
     let track: Track
 
     var body: some View {
-        GridRow {
-            TrackBadge(track: track.track)
-            Text(track.version).font(.body.monospacedDigit().bold()).textSelection(.enabled)
-            PlatformBadges(platforms: track.platforms ?? [])
-            Text(track.shortCommit ?? "no commit").font(.caption.monospaced())
-                .foregroundStyle(track.commit == nil ? .tertiary : .secondary)
-                .help(track.commit ?? "This release records no commit (uploaded, not built from a repo)")
-            VStack(alignment: .leading, spacing: 1) {
-                if let a = track.audience { Text(a).font(.caption) }
-                if let p = track.pinnedAt { Text("since \(When.short(p))").font(.caption).foregroundStyle(.secondary).help(When.text(p)) }
-                if let d = track.deployment {
-                    Text(d.status + (d.reason.map { ": \($0)" } ?? ""))
-                        .font(.caption)
-                        .foregroundStyle(d.status == "ready" ? Color.secondary : Color.orange)
-                        .lineLimit(2)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                TrackBadge(track: track.track).frame(minWidth: 84, alignment: .leading)
+                Text(track.version).font(.body.monospacedDigit().weight(.semibold)).textSelection(.enabled)
+                PlatformIcons(platforms: track.platforms ?? [])
+                Spacer(minLength: 8)
+                Text(meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help(help)
+            }
+            let notes = hasNotes
+            if notes {
+                HStack(spacing: 8) {
+                    if let w = track.waiting, !w.isLevel { WaitingPill(waiting: w) }
+                    if let d = track.deployment, d.status != "ready" {
+                        Label(d.status + (d.reason.map { ": \($0)" } ?? ""), systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    ForEach(track.downloads ?? []) { d in DownloadLink(download: d) }
                 }
-                ForEach(track.packages ?? []) { p in
-                    Text("\(p.platform): \(p.fileName ?? p.target), \(p.size)").font(.caption).foregroundStyle(.secondary)
-                }
-                ForEach(track.downloads ?? []) { d in DownloadLink(download: d) }
-                if let w = track.waiting {
-                    Text(w.text).font(.caption.bold()).foregroundStyle(w.isWaiting ? .orange : w.isLevel ? .green : .secondary)
-                }
+                .padding(.leading, 92)
             }
         }
+    }
+
+    private var hasNotes: Bool {
+        (track.waiting.map { !$0.isLevel } ?? false)
+            || (track.deployment.map { $0.status != "ready" } ?? false)
+            || !(track.downloads ?? []).isEmpty
+    }
+
+    /// "public · 2 wk. ago"
+    private var meta: String {
+        [track.audience, track.pinnedAt.map { When.short($0) }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var help: String {
+        var lines: [String] = []
+        if let p = track.pinnedAt { lines.append("On this track since \(When.text(p))") }
+        lines.append(track.commit.map { "Built from \($0)" } ?? "Uploaded, not built from a repo (no commit recorded)")
+        for p in track.packages ?? [] { lines.append("\(p.platform): \(p.fileName ?? p.target), \(p.size)") }
+        if let w = track.waiting { lines.append(w.text) }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// "5 commits to ship", orange; "(by date)" moves to the tooltip.
+struct WaitingPill: View {
+    let waiting: Waiting
+    var body: some View {
+        let color: Color = waiting.isWaiting ? .orange : .secondary
+        Text(waiting.shortText)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(color.opacity(0.15)))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize()
+            .help(waiting.text)
+    }
+}
+
+/// Where a release plays, as icons; the names are in the tooltip.
+struct PlatformIcons: View {
+    let platforms: [String]
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(platforms, id: \.self) { p in
+                Image(systemName: PlatformBadges.symbol(p)).foregroundStyle(.secondary).help(p)
+            }
+        }
+        .font(.caption)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Plays on " + platforms.joined(separator: ", "))
     }
 }
 
