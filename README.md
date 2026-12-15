@@ -49,7 +49,7 @@ To type `kanoogi` instead of `node dist/kanoogi.mjs`, run `npm link` once in `cl
 
 ### 2. KanMan for Mac
 
-Get **KanMan** on the Kanoogi store (kanoogi.com → Store → KanMan, published by Kanoogi): press
+Get **KanMan** on the Kanoogi store (kanoogi.com → Store → KanMan, published by Chris Taylor Apps): press
 **Get**, then **Download for Mac**, and open the installer. It is signed and notarized by Apple,
 so it opens without a warning, and it needs no Node.
 
@@ -137,7 +137,7 @@ official Node 22+ to embed. Copy [mac/release.env.example](mac/release.env.examp
 2. `cd mac && ./package_release.sh`: builds the app, signs it inside out, notarizes and staples
    the app, then wraps it in a signed, notarized installer, and writes the signed update:
    `mac/.release/<version>/KanMan-<version>.pkg`, `.zip` and `appcast.xml`.
-3. On Kanoogi, as the Kanoogi publisher: register a release of `kanman` for that version with the
+3. On Kanoogi, as the publisher Chris Taylor Apps: register a release of `kanman` for that version with the
    pkg as its `macos-arm64` package, upload it, flag it for Test if you want to try it first,
    then submit it. Kanoogi reviews it, then you publish it.
 4. Only once it is published: `./package_release.sh --feed`. It puts the zip, the appcast and the
