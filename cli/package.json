@@ -1,6 +1,6 @@
 {
   "name": "kanoogi",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The Kanoogi publisher CLI: manage your games on Kanoogi from a terminal. KanMan for Mac runs on it.",
   "license": "MIT",
   "type": "module",
