@@ -133,7 +133,7 @@ certificate, a `notarytool` keychain profile, KanMan's Sparkle update key (login
 official Node 22+ to embed. Copy [mac/release.env.example](mac/release.env.example) to
 `mac/release.env` (git ignores it) and fill it in.
 
-1. Raise `version` in `cli/package.json` (it is KanMan's version too) and land it.
+1. Raise `version` in `cli/package.json` (it is KanMan's version too) and `CLI_VERSION` in `cli/src/config.ts` to match (`package_release.sh` refuses when they differ), and land it.
 2. `cd mac && ./package_release.sh`: builds the app, signs it inside out, notarizes and staples
    the app, then wraps it in a signed, notarized installer, and writes the signed update:
    `mac/.release/<version>/KanMan-<version>.pkg`, `.zip` and `appcast.xml`.

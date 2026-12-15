@@ -26,6 +26,11 @@ esac; done
 # set -a: build_app.sh (a child) reads KANMAN_BUILD_NODE.
 if [ -f release.env ]; then set -a; . ./release.env; set +a; fi
 VERSION="$(node -p "require('../cli/package.json').version")"
+CLI_SRC_VERSION="$(sed -n "s/^export const CLI_VERSION = '\\(.*\\)';/\\1/p" ../cli/src/config.ts)"
+if [[ "$CLI_SRC_VERSION" != "$VERSION" ]]; then
+	echo "package_release.sh: cli/package.json says $VERSION but cli/src/config.ts CLI_VERSION says ${CLI_SRC_VERSION:-nothing}; bump both" >&2
+	exit 1
+fi
 REPO="${KANMAN_REPO:-Kanoogi/kanman}"
 TAG="v$VERSION"
 OUT=".release/$VERSION"
