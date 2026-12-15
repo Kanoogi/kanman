@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs as root after the KanMan installer writes /Applications/KanMan.app.
+# Installer leaves the app owned by root, and Sparkle cannot replace a root-owned app on its
+# own: every update would stop and ask for an administrator password. Handing the app to the
+# person at the Mac lets updates install by themselves. That is the console user, not $USER
+# (root here); with nobody at the console (a remote or managed install) the app stays as
+# Installer wrote it.
+APP="/Applications/KanMan.app"
+OWNER="$(stat -f %Su /dev/console 2>/dev/null)"
+if [ -d "$APP" ] && [ -n "$OWNER" ] && [ "$OWNER" != "root" ] && [ "$OWNER" != "loginwindow" ] && id -u "$OWNER" >/dev/null 2>&1; then
+	chown -R "$OWNER":staff "$APP" || true
+fi
+exit 0

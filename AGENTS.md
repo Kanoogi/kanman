@@ -35,6 +35,7 @@ what it does and how a publisher uses it.
 | `mac/Sources/KanMan/AppModel.swift` | app state: sign-in, publisher, game folders |
 | `mac/Sources/KanMan/*View.swift` | the pages |
 | `mac/build_app.sh` | builds the CLI binary (`cli/build-sea.mjs`: Node + the CLI in one file) and the app, with Sparkle, into `KanMan.app`; `--install` puts it in /Applications |
+| `mac/pkg-scripts/postinstall` | runs as root after the installer: hands /Applications/KanMan.app to the console user, so Sparkle updates it without a password |
 | `mac/package_release.sh` | the release: Developer ID signing, notarization, the store's `.pkg`, the signed Sparkle update; `--feed` publishes the update on GitHub Releases (README, "Shipping a version") |
 
 ## Build and test

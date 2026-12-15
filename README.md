@@ -54,8 +54,10 @@ Get **KanMan** on the Kanoogi store (kanoogi.com → Store → KanMan, published
 so it opens without a warning, and it needs no Node.
 
 KanMan checks for a newer version once a day, and on demand from **KanMan → Check for Updates…**.
-When one is out it offers to install it and restart. The installer puts KanMan in /Applications
-for every account on the Mac, so macOS asks for an administrator password when an update installs.
+When one is out it offers to install it and restart. The installer puts KanMan in /Applications and
+hands it to the account that installed it, so updates install without an administrator password.
+(A copy installed with the 0.1.0 or 0.1.1 installer still asks; installing again from the store page
+fixes that.)
 
 To build it yourself instead (from this repo, for this Mac only, with no update check):
 

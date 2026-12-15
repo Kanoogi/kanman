@@ -114,8 +114,9 @@ ditto "$APP" "$WORK/root/KanMan.app"
 # (a build folder, a Downloads folder) and /Applications gets nothing.
 pkgbuild --analyze --root "$WORK/root" "$WORK/components.plist" >/dev/null
 /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$WORK/components.plist"
+# pkg-scripts/postinstall hands the app to the person at the Mac, so Sparkle updates it without a password.
 pkgbuild --root "$WORK/root" --component-plist "$WORK/components.plist" --install-location /Applications \
-	--identifier com.kanoogi.kanman.pkg --version "$VERSION" "$WORK/component.pkg"
+	--scripts pkg-scripts --identifier com.kanoogi.kanman.pkg --version "$VERSION" "$WORK/component.pkg"
 productbuild --package "$WORK/component.pkg" --sign "$INSTALLER_SIGN_ID" "$PKG"
 if [ "$SKIP_NOTARY" = 0 ]; then
 	echo "==> notarize the installer"
