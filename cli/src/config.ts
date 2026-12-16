@@ -11,7 +11,7 @@ export const MCP_PATH = '/api/publishing/v1/mcp';
 export const READ_SCOPES = ['mcp:read', 'mcp:observe', 'support:read'];
 
 export const CLIENT_NAME = 'KanMan (kanoogi CLI)';
-export const CLI_VERSION = '0.1.3';
+export const CLI_VERSION = '0.1.4';
 
 /** The API origin: --api, then KANOOGI_API, then main.kanoogi.com. No trailing slash. */
 export function apiOrigin(flag?: string): string {
