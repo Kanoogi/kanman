@@ -61,8 +61,11 @@ Times are ISO 8601 strings. A commit is a full 40-character SHA.
              project: { path, repo: "owner/name"|null, branch: string|null, paths: string[] } | null,
              head: { branch, sha, date, subject } | null,
              repoProblem: string|null } ],
-  unknownProjects: [ { path, game } ] }
+  unknownProjects: [ { path, game } ],
+  projectProblems: [ { folder, code: "no_project"|"bad_project", message } ] }
 ```
+A `--project` folder whose kanoogi.json cannot be read is listed in `projectProblems` and left
+out; the games are still answered (since 0.1.4; before, one broken folder failed the command).
 
 ### `releases <game>`
 ```

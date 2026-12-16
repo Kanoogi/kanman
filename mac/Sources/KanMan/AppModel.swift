@@ -16,6 +16,7 @@ final class AppModel: ObservableObject {
 
     @Published var games: [Game] = []
     @Published var unknownProjects: [GamesData.Unknown] = []
+    @Published var projectProblems: [GamesData.Problem] = []
     @Published var gamesError: String?
     @Published var gamesLoading = false
     @Published var gamesFetchedAt: Date?
@@ -78,6 +79,7 @@ final class AppModel: ObservableObject {
             let env = try await CLI.run(["games"] + orgArgs + projects.flatMap { ["--project", $0] }, as: GamesData.self)
             games = env.data.games
             unknownProjects = env.data.unknownProjects
+            projectProblems = env.data.projectProblems ?? []
             gamesError = nil
             gamesFetchedAt = Date()
         } catch let f as CLI.Failure where f.needsSignIn {

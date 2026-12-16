@@ -118,6 +118,26 @@ test('games: each game with its Production and Test release and the commit each 
 	assert.deepEqual(r.json.data.unknownProjects, []);
 });
 
+test('games: one broken game folder is reported on its own and hides no game (0.1.3 blanked the page)', async () => {
+	const good = mkdtempSync(join(tmpdir(), 'kanoogi-good-'));
+	writeFileSync(join(good, 'kanoogi.json'), JSON.stringify({ game: 'rock-war' }));
+	// The 0.1.3 case: pathsFrom names a part of a file that is no longer there.
+	const stale = mkdtempSync(join(tmpdir(), 'kanoogi-stale-'));
+	mkdirSync(join(stale, 'tools'));
+	writeFileSync(join(stale, 'tools', 'game-paths.json'), JSON.stringify({ schema: 'x' }));
+	writeFileSync(join(stale, 'kanoogi.json'), JSON.stringify({ game: 'rock-war', repo: 'acme/mono', pathsFrom: 'tools/game-paths.json#/units' }));
+	const missing = mkdtempSync(join(tmpdir(), 'kanoogi-none-'));
+	const r = await run(['games', '--json', '--project', stale, '--project', good, '--project', missing]);
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(r.json.data.games.map(g => g.slug), ['rock-war', 'new-game']);
+	assert.equal(r.json.data.games[0].project.path, join(good, 'kanoogi.json'));
+	assert.deepEqual(r.json.data.projectProblems.map(p => [p.folder, p.code]), [[stale, 'bad_project'], [missing, 'no_project']]);
+	assert.match(r.json.data.projectProblems[0].message, /has nothing at \/units/);
+	const text = await run(['games', '--project', stale]);
+	assert.equal(text.code, 0, text.stderr);
+	assert.match(text.stdout, /has nothing at \/units/);
+});
+
 test('releases: every page with --all, and which track each release is on', async () => {
 	const r = await run(['releases', 'rock-war', '--all', '--json']);
 	assert.equal(r.code, 0, r.stderr);
@@ -288,11 +308,12 @@ test('games: drift counts only commits on the game\'s own paths (a game inside a
 		// Production's release (made 2026-11-20) records a commit, but with paths the count is by date: c and e.
 		assert.deepEqual(prod.waiting, { kind: 'commits', count: 2, capped: false, byDate: true });
 		assert.ok(seen.every(s => !s.includes('/compare/')), 'no compare: it cannot filter by path');
-		// A path that leaves the repo is refused.
+		// A path that leaves the repo is refused: that folder is reported, and the games still come back.
 		writeFileSync(join(folder, 'kanoogi.json'), JSON.stringify({ game: 'rock-war', repo: 'acme/mono', paths: ['../etc'] }));
 		const bad = await run(['games', '--json', '--project', folder]);
-		assert.notEqual(bad.code, 0);
-		assert.equal(bad.json.error.code, 'bad_project');
+		assert.equal(bad.code, 0, bad.stderr);
+		assert.deepEqual(bad.json.data.projectProblems.map(p => [p.folder, p.code]), [[folder, 'bad_project']]);
+		assert.equal(bad.json.data.games.find(g => g.slug === 'rock-war').project, null);
 	} finally {
 		gh.close();
 	}

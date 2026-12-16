@@ -185,6 +185,7 @@ function human(command: string, organization: Organization | null, data: any): s
 				out += g.tracks.length ? table(g.tracks.map(trackLine)) : '  nothing on Production or Test\n';
 			}
 			for (const p of data.unknownProjects) out += `\n${p.path} names "${p.game}", which this publisher does not have.\n`;
+			for (const p of data.projectProblems || []) out += `\n${p.message}\n`;
 			return out;
 		}
 		case 'releases': {

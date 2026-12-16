@@ -103,9 +103,29 @@ export function readProject(folder: string): Project {
 	};
 }
 
-/** Projects named with --project, plus ./kanoogi.json when there is one. */
-export function findProjects(folders: string[]): Project[] {
-	const list = folders.map(readProject);
-	if (!folders.length && existsSync(join(process.cwd(), 'kanoogi.json'))) list.push(readProject(process.cwd()));
-	return list;
+export interface ProjectProblem {
+	/** The folder (or kanoogi.json) as it was named. */
+	folder: string;
+	code: string;
+	message: string;
+}
+
+/**
+ * Projects named with --project, plus ./kanoogi.json when there is one. A folder whose
+ * kanoogi.json cannot be read is reported in `problems` and left out: one broken folder must not
+ * hide every other game (it blanked KanMan's Games page, 0.1.3).
+ */
+export function findProjects(folders: string[]): { projects: Project[]; problems: ProjectProblem[] } {
+	const projects: Project[] = [];
+	const problems: ProjectProblem[] = [];
+	const named = folders.length ? folders : existsSync(join(process.cwd(), 'kanoogi.json')) ? [process.cwd()] : [];
+	for (const folder of named) {
+		try {
+			projects.push(readProject(folder));
+		} catch (error) {
+			if (!(error instanceof CliError)) throw error;
+			problems.push({ folder, code: error.code, message: error.message });
+		}
+	}
+	return { projects, problems };
 }

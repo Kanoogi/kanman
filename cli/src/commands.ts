@@ -312,7 +312,7 @@ interface GamesAnswer {
 }
 
 export async function cmdGames(options: Options) {
-	const projects = findProjects(options.projects);
+	const { projects, problems: projectProblems } = findProjects(options.projects);
 	return using(options, async (api, who) => {
 		const listing = await api.call<GamesAnswer>('kanoogi_publisher_games');
 		// One releases read per game, four at a time. An organization-wide read would carry every
@@ -349,7 +349,7 @@ export async function cmdGames(options: Options) {
 			}));
 		}));
 		const unknownProjects = projects.filter(p => !games.some(g => g.slug === p.game)).map(p => ({ path: p.path, game: p.game }));
-		return { games, unknownProjects };
+		return { games, unknownProjects, projectProblems };
 	});
 }
 

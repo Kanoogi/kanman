@@ -29,6 +29,12 @@ struct GamesView: View {
                 if !idle.isEmpty {
                     IdleGames(games: idle, openReleases: openReleases)
                 }
+                ForEach(model.projectProblems, id: \.folder) { p in
+                    // One broken game folder: its own warning, never the whole page.
+                    Label("\((p.folder as NSString).lastPathComponent): \(p.message)", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .textSelection(.enabled)
+                }
                 ForEach(model.unknownProjects, id: \.path) { p in
                     Label("\(p.path) names \"\(p.game)\", which this publisher does not have.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)

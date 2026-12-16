@@ -113,8 +113,11 @@ struct Game: Decodable, Identifiable, Hashable {
 
 struct GamesData: Decodable {
     struct Unknown: Decodable, Hashable { let path: String; let game: String }
+    /// A game folder whose kanoogi.json cannot be read (CLI 0.1.4+; absent from older CLIs).
+    struct Problem: Decodable, Hashable { let folder: String; let code: String; let message: String }
     let games: [Game]
     let unknownProjects: [Unknown]
+    let projectProblems: [Problem]?
 }
 
 struct ReleasesData: Decodable {
