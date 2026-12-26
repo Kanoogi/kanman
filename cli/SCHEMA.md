@@ -60,12 +60,37 @@ Times are ISO 8601 strings. A commit is a full 40-character SHA.
              tracks: [Track],
              project: { path, repo: "owner/name"|null, branch: string|null, paths: string[] } | null,
              head: { branch, sha, date, subject } | null,
-             repoProblem: string|null } ],
+             repoProblem: string|null,
+             desktop: Desktop | null } ],   // since 0.1.5; null unless the kanoogi.json names desktopBuilds or downloads
   unknownProjects: [ { path, game } ],
   projectProblems: [ { folder, code: "no_project"|"bad_project", message } ] }
 ```
 A `--project` folder whose kanoogi.json cannot be read is listed in `projectProblems` and left
 out; the games are still answered (since 0.1.4; before, one broken folder failed the command).
+
+### `Desktop`
+Builds a game makes and offers for download itself, outside Kanoogi's releases (a Mac installer on its own
+download address), from the receipts in its folder, and what each public download actually serves.
+```
+{ builds: [DesktopBuild],          // newest first
+  downloads: [ { platform, url,
+                 status: "ok"|"missing"|"unreachable",
+                 bytes: number|null, lastModified: string|null, crc32c: string|null,   // from the file's headers (HEAD only)
+                 serving: { version, receipt, proof: "crc32c"|"size" } | null,         // the build it is; null: no receipt matches
+                 problem: string|null } ],
+  problems: [string] }             // receipts that could not be read; they are left out of builds
+```
+`proof: "size"` means the server gave no CRC-32C checksum and exactly one receipt has that size.
+
+### `DesktopBuild`
+A receipt as the game's repo keeps it (one JSON file per build, `"schema": "kanman.desktop-build/1"`), plus
+`receipt`, its path in the game folder:
+```
+{ platform: "mac"|string, app: string|null, version, commit: string|null, builtAt: string|null,
+  file: { name: string|null, bytes, sha256, crc32c: string|null },   // crc32c: base64 of the 4 bytes, big-endian
+  signedBy: string|null, notarization: { id, stapled } | null,
+  uploads: [ { url, at } ], receipt }
+```
 
 ### `releases <game>`
 ```

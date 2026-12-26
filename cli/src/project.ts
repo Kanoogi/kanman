@@ -7,7 +7,9 @@
 //     "repo": "owner/name",                       // optional: GitHub repository
 //     "branch": "main",                           // optional: default branch otherwise
 //     "paths": ["engine/", "web/src/"],           // optional: only commits touching these count
-//     "pathsFrom": "tools/game-paths.json#/units" // optional: every "paths" list under that part of a JSON file
+//     "pathsFrom": "tools/game-paths.json#/units", // optional: every "paths" list under that part of a JSON file
+//     "desktopBuilds": "release/mac-builds",      // optional: a folder of build receipts (desktop.ts)
+//     "downloads": [ { "platform": "mac", "url": "https://..." } ] // optional: public downloads to check
 //   }
 //
 // paths is for a game that shares its repo with other things (a monorepo). pathsFrom lets a repo
@@ -29,11 +31,20 @@ export interface Project {
 	branch: string | null;
 	/** Path prefixes; empty means the whole repo. */
 	paths: string[];
+	/** The folder kanoogi.json is in. */
+	folder: string;
+	/** A folder of desktop build receipts, relative to `folder`; null when none is named. */
+	desktopBuilds: string | null;
+	/** Public download addresses to check against those receipts. */
+	downloads: Array<{ platform: string; url: string }>;
 }
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const PATH = /^[A-Za-z0-9._\/-]+$/;
+const PLATFORM = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// https only; plain http only to this machine (a local test server).
+const DOWNLOAD = /^(?:https:\/\/[^\s/]+|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)\/\S+$/;
 
 /** "OmniServer/**" -> "OmniServer"; refuses anything that is not a plain relative path. */
 export function cleanPath(raw: string, where: string): string {
@@ -93,8 +104,23 @@ export function readProject(folder: string): Project {
 		paths.push(...found.map(x => cleanPath(x, file)));
 	}
 	if ((raw.paths != null || raw.pathsFrom != null) && !repo) throw new CliError('bad_project', `${path}: "paths" needs "repo".`);
+	const desktopBuilds = raw.desktopBuilds == null ? null : cleanPath(String(raw.desktopBuilds), path);
+	const downloads: Array<{ platform: string; url: string }> = [];
+	if (raw.downloads != null) {
+		if (!Array.isArray(raw.downloads)) throw new CliError('bad_project', `${path}: "downloads" must be a list of { "platform", "url" }.`);
+		for (const d of raw.downloads as Array<Record<string, unknown>>) {
+			const platform = d && typeof d.platform === 'string' && PLATFORM.test(d.platform) ? d.platform : null;
+			const url = d && typeof d.url === 'string' ? d.url : '';
+			if (!platform) throw new CliError('bad_project', `${path}: each download needs a "platform" like "mac".`);
+			if (!DOWNLOAD.test(url)) throw new CliError('bad_project', `${path}: download "${url}" must be an https address.`);
+			downloads.push({ platform, url });
+		}
+	}
 	return {
 		path,
+		folder: dirname(path),
+		desktopBuilds,
+		downloads,
 		paths: [...new Set(paths)],
 		organization: raw.organization == null ? null : String(raw.organization),
 		game,

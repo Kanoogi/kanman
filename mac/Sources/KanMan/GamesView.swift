@@ -128,10 +128,98 @@ struct GameCard: View {
                     TrackRow(track: t)
                 }
             }
+            if let d = game.desktop {
+                Divider()
+                DesktopSection(desktop: d)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(.background.secondary))
+    }
+}
+
+/// The game's own desktop builds (receipts in its folder) and what each public download actually serves:
+/// a build with a receipt, a file with none, or nothing.
+struct DesktopSection: View {
+    let desktop: Desktop
+    private let shown = 3
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Desktop builds").font(.subheadline.weight(.semibold))
+            ForEach(desktop.downloads) { DownloadState(download: $0) }
+            if desktop.builds.isEmpty {
+                Text("No build receipts in the game folder.").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(desktop.builds.prefix(shown)) { b in BuildRow(build: b, served: desktop.downloads.contains { $0.serving?.receipt == b.receipt }) }
+            if desktop.builds.count > shown {
+                Text("and \(desktop.builds.count - shown) older").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(desktop.problems, id: \.self) { p in
+                Label(p, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+}
+
+/// "Mac download serves 0.6.22", green; a file with no receipt, orange; nothing there, red.
+struct DownloadState: View {
+    let download: Desktop.Download
+    var body: some View {
+        let (symbol, color, words) = describe()
+        Label { Text(words) } icon: { Image(systemName: symbol).foregroundStyle(color) }
+            .font(.callout)
+            .lineLimit(2)
+            .help(tooltip)
+    }
+    private func describe() -> (String, Color, String) {
+        let name = "\(download.platform.capitalized) download"
+        if download.status != "ok" {
+            return ("xmark.octagon", .red, download.status == "missing" ? "\(name): nothing there" : "\(name): could not check")
+        }
+        if let s = download.serving { return ("checkmark.circle", .green, "\(name) serves \(s.version)") }
+        var bits = ["\(name) serves a file with no receipt", Bytes.text(download.bytes)]
+        if let m = download.lastModified { bits.append("changed \(When.short(m))") }
+        return ("exclamationmark.triangle", .orange, bits.filter { !$0.isEmpty }.joined(separator: " · "))
+    }
+    private var tooltip: String {
+        var lines = [download.url]
+        if let s = download.serving { lines.append("Matches \(s.receipt)\(s.proof == "size" ? " (by size only: the server gives no checksum)" : " (size and CRC-32C)")") }
+        if let m = download.lastModified { lines.append("Last changed \(When.text(m))") }
+        if let p = download.problem { lines.append(p) }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// "0.6.22 · built 2 hr ago · 0dd4681 · 45 MB · notarized · not uploaded"; the receipt's details in the tooltip.
+struct BuildRow: View {
+    let build: Desktop.Build
+    let served: Bool
+    var body: some View {
+        var bits = [build.builtAt.map { "built \(When.short($0))" } ?? "", build.commit.map { String($0.prefix(7)) } ?? "", Bytes.text(build.file.bytes)]
+        bits.append(build.notarization == nil ? "not notarized" : "notarized")
+        bits.append(build.uploads.last.map { "uploaded \(When.short($0.at))" } ?? "not uploaded")
+        return HStack(spacing: 6) {
+            Image(systemName: PlatformBadges.symbol(build.platform.capitalized)).foregroundStyle(.secondary)
+            Text(build.version).font(.callout.weight(.medium))
+            Text(bits.filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if served {
+                Text("downloaded now").font(.caption.weight(.semibold)).foregroundStyle(.green)
+            }
+        }
+        .help(tooltip)
+    }
+    private var tooltip: String {
+        var lines = ["\(build.app ?? "Build") \(build.version) for \(build.platform)", build.receipt]
+        if let c = build.commit { lines.append("Built from \(c)") }
+        if let b = build.builtAt { lines.append("Built \(When.text(b))") }
+        lines.append("\(build.file.name ?? "file"), \(Bytes.text(build.file.bytes)), sha256 \(build.file.sha256)")
+        if let s = build.signedBy { lines.append("Signed by \(s)") }
+        lines.append(build.notarization.map { "Notarized (\($0.id))\($0.stapled ? ", ticket stapled" : "")" } ?? "Not notarized")
+        for u in build.uploads { lines.append("Uploaded \(When.text(u.at)) to \(u.url)") }
+        if build.uploads.isEmpty { lines.append("Never uploaded: only on the machine that built it") }
+        return lines.joined(separator: "\n")
     }
 }
 

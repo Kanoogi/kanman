@@ -4,6 +4,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { mkdtempSync, writeFileSync, statSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -136,6 +138,69 @@ test('games: one broken game folder is reported on its own and hides no game (0.
 	const text = await run(['games', '--project', stale]);
 	assert.equal(text.code, 0, text.stderr);
 	assert.match(text.stdout, /has nothing at \/units/);
+});
+
+// A desktop build the game offers itself, outside Kanoogi's releases: its receipts in the game folder, and what each
+// public download serves, from its headers only (HEAD), matched by size and CRC-32C.
+test('games: desktop build receipts, and which build each public download serves', async t => {
+	const served = new Map([
+		['/mac/latest.pkg', { bytes: 45491101, crc: 'PcV+Sw==', modified: 'Sat, 26 Dec 2026 05:09:11 GMT' }],
+		['/mac/old.pkg', { bytes: 736886242, crc: 'FaJ/Qw==', modified: 'Fri, 02 Oct 2026 06:04:30 GMT' }],
+		['/mac/nocrc.pkg', { bytes: 45491101, crc: null, modified: null }]
+	]);
+	const methods = [];
+	const server = createServer((req, res) => {
+		methods.push(req.method);
+		const f = served.get(req.url);
+		if (!f) { res.writeHead(404); return res.end(); }
+		const h = { 'Content-Length': String(f.bytes) };
+		if (f.crc) h['x-goog-hash'] = `crc32c=${f.crc},md5=AAAA`;
+		if (f.modified) h['Last-Modified'] = f.modified;
+		res.writeHead(200, h); res.end();
+	});
+	server.listen(0, '127.0.0.1'); await once(server, 'listening');
+	t.after(() => server.close());
+	const base = `http://127.0.0.1:${server.address().port}`;
+	const folder = mkdtempSync(join(tmpdir(), 'kanoogi-desktop-'));
+	mkdirSync(join(folder, 'release', 'mac-builds'), { recursive: true });
+	const receipt = (version, builtAt, bytes, crc32c, extra = {}) => ({
+		schema: 'kanman.desktop-build/1', platform: 'mac', app: 'Rock War', bundleId: 'com.example.rockwar', version, commit: 'c'.repeat(40), builtAt,
+		file: { name: 'RockWar.pkg', bytes, sha256: version.replace(/\D/g, '').padEnd(64, '0'), crc32c }, signedBy: 'Developer ID Installer: X (T)',
+		notarization: { id: 'n-' + version, stapled: true }, uploads: [], ...extra });
+	writeFileSync(join(folder, 'release', 'mac-builds', '0.6.22-d28f8342.json'), JSON.stringify(receipt('0.6.22', '2026-12-26T05:09:11Z', 45491101, 'PcV+Sw==')));
+	writeFileSync(join(folder, 'release', 'mac-builds', '0.6.1-00000000.json'), JSON.stringify(receipt('0.6.1', '2026-11-01T00:00:00Z', 1234, 'AAAAAA==', { uploads: [{ url: `${base}/mac/latest.pkg`, at: '2026-11-01T01:00:00Z' }] })));
+	writeFileSync(join(folder, 'release', 'mac-builds', 'broken.json'), '{"schema":"something else"}');
+	writeFileSync(join(folder, 'kanoogi.json'), JSON.stringify({ game: 'rock-war', desktopBuilds: 'release/mac-builds', downloads: [
+		{ platform: 'mac', url: `${base}/mac/latest.pkg` }, { platform: 'mac', url: `${base}/mac/old.pkg` },
+		{ platform: 'mac', url: `${base}/mac/nocrc.pkg` }, { platform: 'mac', url: `${base}/mac/gone.pkg` }] }));
+	const r = await run(['games', '--json', '--project', folder]);
+	assert.equal(r.code, 0, r.stderr);
+	const d = r.json.data.games.find(g => g.slug === 'rock-war').desktop;
+	assert.deepEqual(d.builds.map(b => [b.version, b.receipt, b.notarization?.id]), [['0.6.22', join('release', 'mac-builds', '0.6.22-d28f8342.json'), 'n-0.6.22'], ['0.6.1', join('release', 'mac-builds', '0.6.1-00000000.json'), 'n-0.6.1']]);
+	assert.deepEqual(d.builds[1].uploads, [{ url: `${base}/mac/latest.pkg`, at: '2026-11-01T01:00:00Z' }]);
+	assert.deepEqual(d.downloads.map(x => [x.status, x.serving?.version ?? null, x.serving?.proof ?? null]), [['ok', '0.6.22', 'crc32c'], ['ok', null, null], ['ok', '0.6.22', 'size'], ['missing', null, null]]);
+	assert.deepEqual([d.downloads[1].bytes, d.downloads[1].crc32c, d.downloads[1].lastModified], [736886242, 'FaJ/Qw==', '2026-10-02T06:04:30.000Z']);
+	assert.deepEqual(d.problems, [`${join('release', 'mac-builds', 'broken.json')} is not a kanman.desktop-build/1 receipt`]);
+	assert.ok(methods.every(m => m === 'HEAD'), 'only the headers are asked for, never the file');
+	// A game folder without either field has no desktop part.
+	const plain = mkdtempSync(join(tmpdir(), 'kanoogi-plain-'));
+	writeFileSync(join(plain, 'kanoogi.json'), JSON.stringify({ game: 'rock-war' }));
+	assert.equal((await run(['games', '--json', '--project', plain])).json.data.games[0].desktop, null);
+	const text = await run(['games', '--project', folder]);
+	assert.equal(text.code, 0, text.stderr);
+	assert.match(text.stdout, /serves 0\.6\.22 \(release\/mac-builds\/0\.6\.22-d28f8342\.json\)/);
+	assert.match(text.stdout, /serves a file with NO receipt: 737 MB/);
+	assert.match(text.stdout, /nothing there \(HTTP 404\)/);
+});
+
+test('games: a download must be https, and desktopBuilds a plain path in the folder', async () => {
+	for (const [bad, message] of [[{ downloads: [{ platform: 'mac', url: 'http://example.com/a.pkg' }] }, /must be an https address/], [{ desktopBuilds: '../elsewhere' }, /is not a plain path/], [{ downloads: [{ url: 'https://example.com/a.pkg' }] }, /needs a "platform"/]]) {
+		const folder = mkdtempSync(join(tmpdir(), 'kanoogi-bad-'));
+		writeFileSync(join(folder, 'kanoogi.json'), JSON.stringify({ game: 'rock-war', ...bad }));
+		const r = await run(['games', '--json', '--project', folder]);
+		assert.equal(r.code, 0, r.stderr);
+		assert.match(r.json.data.projectProblems[0].message, message);
+	}
 });
 
 test('releases: every page with --all, and which track each release is on', async () => {

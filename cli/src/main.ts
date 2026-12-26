@@ -161,6 +161,27 @@ export function waitingText(w: Waiting | null | undefined): string {
 	}
 }
 
+const megabytes = (n: number | null) => n == null ? '?' : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+
+/** A game's own desktop builds (its receipts), and what each public download serves. */
+function desktopText(d: any): string {
+	let out = '';
+	if (d.builds.length) {
+		out += '  Desktop builds (receipts in the game folder):\n';
+		out += table([['', 'VERSION', 'PLATFORM', 'BUILT', 'COMMIT', 'SIZE', 'NOTARIZED', 'UPLOADED'], ...d.builds.map((b: any) => [
+			'', b.version, b.platform, when(b.builtAt), b.commit ? b.commit.slice(0, 7) : '', megabytes(b.file.bytes), b.notarization ? 'yes' : 'no',
+			b.uploads.length ? when(b.uploads.at(-1).at) : 'no'])]);
+	} else if (d.downloads.length) out += '  No desktop build receipts.\n';
+	for (const x of d.downloads) {
+		out += `  ${x.platform} download ${x.url}\n    `;
+		if (x.status !== 'ok') out += `${x.status === 'missing' ? 'nothing there' : 'could not check'}${x.problem ? ` (${x.problem})` : ''}\n`;
+		else if (x.serving) out += `serves ${x.serving.version} (${x.serving.receipt}${x.serving.proof === 'size' ? ', matched by size only' : ''})\n`;
+		else out += `serves a file with NO receipt: ${megabytes(x.bytes)}${x.lastModified ? `, last changed ${when(x.lastModified)}` : ''}\n`;
+	}
+	for (const p of d.problems) out += `  ${p}\n`;
+	return out;
+}
+
 function trackLine(t: Track): string[] {
 	const dep = t.deployment ? ` [${t.deployment.status}${t.deployment.reason ? `: ${t.deployment.reason}` : ''}]` : '';
 	return ['', t.track.toUpperCase(), t.version, (t.platforms || []).join('+'), t.commit ? t.commit.slice(0, 7) : '', when(t.pinnedAt), (t.audience || '') + dep, waitingText(t.waiting)];
@@ -183,6 +204,7 @@ function human(command: string, organization: Organization | null, data: any): s
 			for (const g of data.games) {
 				out += `${g.name} (${g.slug})${g.head ? `  repo ${g.project.repo}@${g.head.branch} ${g.head.sha.slice(0, 7)}` : ''}${g.repoProblem ? `  repo: ${g.repoProblem}` : ''}\n`;
 				out += g.tracks.length ? table(g.tracks.map(trackLine)) : '  nothing on Production or Test\n';
+				if (g.desktop) out += desktopText(g.desktop);
 			}
 			for (const p of data.unknownProjects) out += `\n${p.path} names "${p.game}", which this publisher does not have.\n`;
 			for (const p of data.projectProblems || []) out += `\n${p.message}\n`;

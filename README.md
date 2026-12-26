@@ -103,6 +103,21 @@ or points at a JSON file in the repo that already lists them: `"pathsFrom": "too
 reads every `"paths"` list under `/units` (a JSON pointer; without `#`, the whole file). GitHub
 filters by path prefix, so each path is cut at its first wildcard (`src/*.wgsl` counts as `src`).
 
+A game that offers a desktop build for download itself, outside Kanoogi's releases, can have KanMan
+show its builds and check what each public download serves:
+
+```json
+{ "game": "my-game", "desktopBuilds": "release/mac-builds",
+  "downloads": [ { "platform": "mac", "url": "https://example.com/downloads/MyGame-latest.pkg" } ] }
+```
+
+`desktopBuilds` is a folder of build receipts, one JSON file per build, in the shape `cli/SCHEMA.md`
+calls `DesktopBuild` (`"schema": "kanman.desktop-build/1"`): its version, commit, size, sha256 and
+CRC-32C, signer, notarization and uploads. Your build script writes them; commit them with the build.
+For each address in `downloads`, KanMan asks for the file's headers only (never the file) and says which
+build it serves, matching the size and, when the server gives one (Cloud Storage does), the CRC-32C,
+or warns that it serves a file with no receipt.
+
 "(by date)" after a count means KanMan counted the commits made since the release was made,
 because the release names no commit or the game names its paths (GitHub's compare cannot filter
 by path).

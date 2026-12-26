@@ -6,6 +6,7 @@ import { loadCredential, storeKind } from './credentials.js';
 import { head as repoHead, waiting, type Head, type Waiting } from './drift.js';
 import { accessToken, login, logout } from './oauth.js';
 import { findProjects, type Project } from './project.js';
+import { desktop, type Desktop } from './desktop.js';
 
 export interface Options {
 	api: string;
@@ -334,11 +335,13 @@ export async function cmdGames(options: Options) {
 				tracks: tracks.get(g.slug) || [] as Track[],
 				project: project ? { path: project.path, repo: project.repo, branch: project.branch, paths: project.paths } : null,
 				head: null as Head | null,
-				repoProblem: null as string | null
+				repoProblem: null as string | null,
+				desktop: null as Desktop | null
 			};
 		});
 		await Promise.all(games.map(async g => {
 			const project = projects.find(p => p.game === g.slug);
+			if (project) g.desktop = await desktop(project);
 			if (!project?.repo) return;
 			const h = await repoHead(project.repo, project.branch, project.paths);
 			g.head = h.head;

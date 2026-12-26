@@ -106,9 +106,46 @@ struct Game: Decodable, Identifiable, Hashable {
     let project: ProjectRef?
     let head: Head?
     let repoProblem: String?
+    /// Desktop builds the game makes itself and what its public downloads serve (CLI 0.1.5+; absent before).
+    let desktop: Desktop?
 
-    static func == (a: Game, b: Game) -> Bool { a.id == b.id && a.tracks == b.tracks }
+    static func == (a: Game, b: Game) -> Bool { a.id == b.id && a.tracks == b.tracks && a.desktop == b.desktop }
     func hash(into h: inout Hasher) { h.combine(id) }
+}
+
+/// A game's own desktop builds, from the receipts in its folder, and what each public download serves (SCHEMA.md, "Desktop").
+struct Desktop: Decodable, Hashable {
+    struct Build: Decodable, Hashable, Identifiable {
+        struct File: Decodable, Hashable { let name: String?; let bytes: Double; let sha256: String; let crc32c: String? }
+        struct Notarization: Decodable, Hashable { let id: String; let stapled: Bool }
+        struct Upload: Decodable, Hashable { let url: String; let at: String? }
+        let platform: String
+        let app: String?
+        let version: String
+        let commit: String?
+        let builtAt: String?
+        let file: File
+        let signedBy: String?
+        let notarization: Notarization?
+        let uploads: [Upload]
+        let receipt: String
+        var id: String { receipt }
+    }
+    struct Download: Decodable, Hashable, Identifiable {
+        struct Serving: Decodable, Hashable { let version: String; let receipt: String; let proof: String }
+        let platform: String
+        let url: String
+        let status: String
+        let bytes: Double?
+        let lastModified: String?
+        let crc32c: String?
+        let serving: Serving?
+        let problem: String?
+        var id: String { url }
+    }
+    let builds: [Build]
+    let downloads: [Download]
+    let problems: [String]
 }
 
 struct GamesData: Decodable {
