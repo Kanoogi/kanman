@@ -57,9 +57,9 @@ enum Waiting: Decodable, Equatable {
         case .unknown(let r): return "drift unknown: \(r)"
         }
     }
-    /// The pill's words: the same as `text`, without "(by date)".
+    /// The pill's words: "5 to ship"; `text` is its tooltip.
     var shortText: String {
-        if case .commits(let n, let capped, _) = self, n > 0 { return "\(n)\(capped ? "+" : "") commit\(n == 1 ? "" : "s") to ship" }
+        if case .commits(let n, let capped, _) = self, n > 0 { return "\(n)\(capped ? "+" : "") to ship" }
         return text
     }
     var isWaiting: Bool {
