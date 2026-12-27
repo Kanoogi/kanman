@@ -173,3 +173,24 @@ The stand-in needs no account and no network. To try KanMan against it by hand, 
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+## Local Builds
+
+Choose **Local Builds** in the Mac app or run `kanoogi builds status`. This
+read-only view shows recent jobs on this computer independently of publisher
+sign-in. Use `--project <folder>` to filter CLI results by the game, repository
+and branch in that folder's `kanoogi.json`. The unfiltered view covers all local
+reports for this OS account.
+
+Your existing controller writes a small [status file](cli/SCHEMA.md#builds-status-local-read-only)
+to the CLI state directory under `builds/<game>.json`. On a Mac the default
+parent is `~/Library/Application Support/kanoogi`. No repository scripts are
+executed. A missing heartbeat turns the status stale after six minutes.
+Build results are separate from desktop downloads and published releases.
+
+For a separate status window without sign-in, run `cd mac && ./build_app.sh --builds`
+and open `KanMan Builds.app`. It has its own bundle ID and leaves the installed app alone.
+The window checks for updates every 30 seconds, when the app becomes active
+and when the Mac wakes. You can also choose **Refresh**. If a status read stalls
+for 10 seconds, the window hides the old results, shows an error and retries
+automatically on the next poll. Run `cd mac && swift test` to test refresh and recovery.

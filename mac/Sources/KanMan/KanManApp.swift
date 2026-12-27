@@ -12,10 +12,13 @@ struct KanManApp: App {
 
     var body: some Scene {
         WindowGroup("KanMan") {
-            RootView()
-                .environmentObject(model)
-                .frame(minWidth: 880, minHeight: 560)
-                .task { await model.start() }
+            Group {
+                if Bundle.main.object(forInfoDictionaryKey: "KanManLocalBuildsOnly") as? Bool == true {
+                    LocalBuildsView()
+                } else {
+                    RootView().environmentObject(model).task { await model.start() }
+                }
+            }.frame(minWidth: 880, minHeight: 560)
         }
         .commands {
             CommandGroup(after: .appInfo) {
@@ -86,10 +89,11 @@ struct SignInView: View {
 }
 
 enum Page: String, CaseIterable, Identifiable {
-    case games = "Games", releases = "Releases", servers = "Servers", support = "Support"
+    case games = "Games", builds = "Local Builds", releases = "Releases", servers = "Servers", support = "Support"
     var id: String { rawValue }
     var symbol: String {
         switch self {
+        case .builds: return "hammer"
         case .games: return "square.grid.2x2"
         case .releases: return "shippingbox"
         case .servers: return "server.rack"
@@ -111,6 +115,7 @@ struct MainView: View {
             .navigationSplitViewColumnWidth(min: 160, ideal: 180)
         } detail: {
             switch page ?? .games {
+            case .builds: LocalBuildsView()
             case .games: GamesView(openReleases: { slug in releasesGame = slug; page = .releases })
             case .releases: ReleasesView(selected: $releasesGame)
             case .servers: ServersView()
