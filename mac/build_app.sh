@@ -2,6 +2,7 @@
 # Build KanMan.app: the SwiftUI app, the kanoogi CLI as one executable with Node inside it
 # (Contents/MacOS/kanoogi), and Sparkle (Contents/Frameworks).
 #   ./build_app.sh            build ./KanMan.app
+#   ./build_app.sh --builds  build a separate read-only local status viewer
 #   ./build_app.sh --install  build, then replace /Applications/KanMan.app and open it
 # Signed ad hoc and with no update feed: a build for this Mac. package_release.sh makes the
 # signed, notarized build users install, and sets KANMAN_FEED_URL + KANMAN_SU_PUBLIC_KEY.
@@ -25,6 +26,10 @@ SPARKLE_FW="$(find .build -maxdepth 6 -type d -name Sparkle.framework -path '*ar
 [ -n "$SPARKLE_FW" ] || { echo "Sparkle.framework not found in .build" >&2; exit 1; }
 
 APP=KanMan.app
+if [ "${1:-}" = "--builds" ]; then
+    APP="KanMan Builds.app"
+    [ -z "${KANMAN_FEED_URL:-}" ] || { echo "Local builds viewer cannot carry an update feed"; exit 1; }
+fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/KanMan"
@@ -90,6 +95,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 </dict></plist>
 PLIST
+if [ "${1:-}" = "--builds" ]; then
+    PB=/usr/libexec/PlistBuddy
+    "$PB" -c "Set :CFBundleIdentifier com.kanoogi.kanman.localbuilds" "$APP/Contents/Info.plist"
+    "$PB" -c "Set :CFBundleName KanMan Builds" "$APP/Contents/Info.plist"
+    "$PB" -c "Set :CFBundleDisplayName KanMan Builds" "$APP/Contents/Info.plist"
+    "$PB" -c "Add :KanManLocalBuildsOnly bool true" "$APP/Contents/Info.plist"
+fi
 # The update feed and the key its archives must be signed with are BUILT IN, never read at run
 # time: a feed that could be pointed elsewhere would make the signature pointless.
 if [ -n "${KANMAN_FEED_URL:-}" ]; then

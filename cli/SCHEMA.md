@@ -155,3 +155,48 @@ These are the publishing API's answers, unchanged, under `data`. Their shape is 
 | `logs --session <id>` | `kanoogi_server_session_logs` |
 | `support list` | `kanoogi_support_list` (`items`, `nextCursor`) |
 | `support get <ticket>` | `{ ticket: kanoogi_support_get, messages: kanoogi_support_messages }` |
+
+## `builds status` (local, read-only)
+
+No account is required. The envelope has `organization: null`. The API field is unused.
+`data` contains `builds` and a count of `rejected` files. Each item in `builds` is
+one publisher-reported local snapshot, with a computed `status`. The CLI reads
+`builds/<game>.json` in its state directory. Write UTF-8 JSON by atomic rename.
+Use owner-only permissions (directory 0700, files 0600). Limit each file to
+64 KiB, one target per game, up to 100 files. Use plain identifiers for labels.
+No arbitrary log text, links, commands or credentials are accepted.
+
+```json
+{
+  "schema": "kanman.build-status/1",
+  "game": "sample",
+  "repo": "studio/sample",
+  "branch": "main",
+  "target": "linux",
+  "recipe": "full",
+  "head": "0123456789abcdef0123456789abcdef01234567",
+  "condition": "complete",
+  "updatedAt": 1798300000,
+  "jobs": [{
+    "id": 17, "state": "passed", "updatedAt": 1798299980,
+    "sha": "0123456789abcdef0123456789abcdef01234567",
+    "counts": {"pass": 14, "fail": 0, "skipped": 2, "cancelled": 0},
+    "checksum": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "gates": {"compile": "passed", "tests": "passed"}
+  }]
+}
+```
+
+Timestamps are Unix seconds. `condition` is building, pending, busy, review, offline,
+unavailable, paused or complete. Only offline and paused allow a null head. For
+complete, the exact head must have a terminal passed or failed job. Its state
+becomes `status`, otherwise `status` follows condition. A snapshot older than
+six minutes always yields `stale`. Refresh even when the branch is idle.
+
+Keep up to ten jobs newest first, with unique positive integer IDs and unique full
+lowercase commit hashes. Queued, running and unavailable jobs omit counts, gates
+and checksum. Passed and failed jobs require all three. Use a lowercase SHA-256
+receipt digest and up to 100 named gate verdicts (passed, failed, incomplete).
+Passing requires every reported gate passed, positive passes, zero failures and
+zero cancellations. Failure needs at least one failed gate. The digest identifies
+the publisher's evidence. The CLI has no access to the underlying logs.

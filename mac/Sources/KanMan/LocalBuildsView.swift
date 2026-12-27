@@ -1,0 +1,173 @@
+import SwiftUI
+
+private struct LocalResults: Decodable {
+    let builds: [Build]
+    let rejected: Int
+
+    struct Build: Decodable, Identifiable {
+        let game, repo, branch, recipe, target, status: String
+        let updatedAt: TimeInterval
+        let head: String?
+        let jobs: [Job]
+        var id: String { game }
+    }
+
+    struct Job: Decodable, Identifiable {
+        let id: Int
+        let sha, state: String
+        let updatedAt: TimeInterval
+        let counts: Counts?
+        let gates: [String: String]?
+        let checksum: String?
+    }
+
+    struct Counts: Decodable {
+        let pass, fail, skipped, cancelled: Int
+    }
+}
+
+struct LocalBuildsView: View {
+    @State private var results: LocalResults?
+    @State private var problem: String?
+    @State private var refreshing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Local Builds").font(.largeTitle.bold())
+                    Text("Build reports on this Mac · All local projects").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { Task { await refresh() } } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }.disabled(refreshing)
+            }
+            if let problem {
+                ContentUnavailableView("Cannot read build reports", systemImage: "exclamationmark.triangle", description: Text(problem))
+            } else if let results {
+                if results.rejected > 0 {
+                    Label("\(results.rejected) invalid or unreadable reports omitted", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+                if results.builds.isEmpty {
+                    ContentUnavailableView("No local builds", systemImage: "hammer",
+                        description: Text("Connect a build controller by saving a status file in the CLI’s builds folder."))
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 18) {
+                            ForEach(results.builds) { build in
+                                BuildPanel(build: build)
+                            }
+                        }
+                    }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(22)
+        .task {
+            while !Task.isCancelled {
+                await refresh()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+
+    private func refresh() async {
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            let response: Envelope<LocalResults> = try await CLI.run(["builds", "status"])
+            results = response.data
+            problem = nil
+        } catch {
+            problem = "Check the local CLI and the permissions of the builds folder."
+        }
+    }
+}
+
+private struct BuildPanel: View {
+    let build: LocalResults.Build
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(build.repo).font(.title2.bold())
+                StatusLabel(state: build.status)
+                Spacer()
+                Text(Date(timeIntervalSince1970: build.updatedAt), format: .dateTime.month().day().hour().minute())
+                    .foregroundStyle(.secondary).help("Last controller update")
+            }
+            HStack {
+                Label(build.branch, systemImage: "arrow.triangle.branch")
+                Text(build.head.map { String($0.prefix(12)) } ?? "Unknown revision").monospaced()
+                    .textSelection(.enabled).help(build.head ?? "")
+                Spacer()
+                Text("\(build.target)  /  \(build.recipe)").foregroundStyle(.secondary)
+            }
+            Divider()
+            Text("Recent jobs").font(.headline)
+            ForEach(build.jobs) { job in
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(job.sha).monospaced().textSelection(.enabled)
+                        if let gates = job.gates {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), alignment: .leading)], alignment: .leading, spacing: 8) {
+                                ForEach(gates.keys.sorted(), id: \.self) { name in
+                                    StatusLabel(state: gates[name] ?? "unknown", title: name)
+                                }
+                            }
+                        }
+                        if let digest = job.checksum {
+                            Text("Receipt SHA-256").foregroundStyle(.secondary)
+                            Text(digest).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+                } label: {
+                    HStack {
+                        Text("#\(job.id)").bold()
+                        Text(String(job.sha.prefix(10))).monospaced()
+                        StatusLabel(state: job.state)
+                        Spacer()
+                        Text(Date(timeIntervalSince1970: job.updatedAt), format: .dateTime.month().day().hour().minute())
+                            .foregroundStyle(.secondary)
+                    }
+                    if let c = job.counts {
+                        Text("\(c.pass) passed · \(c.fail) failed · \(c.skipped) skipped · \(c.cancelled) cancelled")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                Divider()
+            }
+        }
+        .padding(18)
+        .background(.background, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))
+    }
+}
+
+private struct StatusLabel: View {
+    let state: String
+    var title: String? = nil
+
+    private var appearance: (String, Color, String) {
+        switch state {
+        case "passed": return ("checkmark.circle.fill", .green, "Passed")
+        case "failed": return ("xmark.circle.fill", .red, "Failed")
+        case "building", "running": return ("gearshape.2.fill", .blue, "Running")
+        case "review": return ("hand.raised.fill", .orange, "Review needed")
+        case "pending", "queued": return ("clock", .blue, "Waiting")
+        case "stale": return ("exclamationmark.triangle.fill", .orange, "Update overdue")
+        default: return ("exclamationmark.circle", .orange, state.capitalized)
+        }
+    }
+
+    var body: some View {
+        Label(title ?? appearance.2, systemImage: appearance.0)
+            .font(.callout.weight(.medium)).foregroundStyle(appearance.1)
+            .help(appearance.2).accessibilityValue(appearance.2)
+    }
+}

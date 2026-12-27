@@ -1,4 +1,5 @@
 // kanoogi: the Kanoogi publisher CLI.
+import { cmdBuilds, buildsText } from './builds.js';
 import { parseArgs } from 'node:util';
 import { apiOrigin, CLI_VERSION, CliError } from './config.js';
 import {
@@ -20,6 +21,7 @@ Signing in
   orgs                  The publishers you belong to
 
 Your games (read only)
+  builds status         Local build results on this computer (no sign-in required)
   games                 Each game's Production and Test release (and drift, with kanoogi.json)
   releases <game>       A game's releases and what each track points at
   sessions [game]       Dedicated server sessions, newest first
@@ -111,6 +113,11 @@ export async function run(argv: string[]): Promise<number> {
 			case 'logout': result = await cmdLogout(options); break;
 			case 'whoami': result = await cmdWhoami(options); break;
 			case 'orgs': result = await cmdOrgs(options); break;
+			case 'builds':
+				if (arg !== 'status' || positionals.length !== 2 || values.org) throw new CliError('usage', 'Use builds status [--project <folder>]. Local builds are independent of sign-in.', 2);
+				command = 'builds status';
+				result = cmdBuilds(options.projects);
+				break;
 			case 'games': result = await cmdGames(options); break;
 			case 'releases': result = await cmdReleases(options, arg); break;
 			case 'sessions': result = await cmdSessions(options, arg); break;
@@ -199,6 +206,7 @@ function human(command: string, organization: Organization | null, data: any): s
 				`Publisher: ${data.activeOrganization ? `${data.activeOrganization.name} (${data.activeOrganization.slug})` : 'none chosen'}\nPermissions: ${data.scopes.join(' ') || 'none'}${data.readOnly ? ' (read only)' : ''}\n`;
 		case 'orgs':
 			return table([['', 'SLUG', 'NAME', 'ROLES', 'ID'], ...data.organizations.map((o: any) => [o.id === data.active ? '*' : '', o.slug, o.name, o.roles.join(','), o.id])]);
+		case 'builds status': return buildsText(data);
 		case 'games': {
 			let out = header;
 			for (const g of data.games) {

@@ -383,3 +383,55 @@ test('games: drift counts only commits on the game\'s own paths (a game inside a
 		gh.close();
 	}
 });
+
+// Build status is independent of publisher sign-in and never runs a project command.
+test('local builds bind a result to its game, repository, branch and exact commit', async () => {
+	const state = mkdtempSync(join(tmpdir(), 'build-status-'));
+	const dir = join(state, 'builds');
+	const opts = { extraEnv: { KANOOGI_STATE_DIR: state, KANOOGI_API: 'http://127.0.0.1:1' } };
+	const args = ['builds','status','--json'];
+	assert.deepEqual((await run(args,opts)).json.data,{builds:[],rejected:0});
+	mkdirSync(dir, { mode:0o700 });
+	const now = Math.floor(Date.now()/1000);
+	const sha = 'a'.repeat(40);
+	const j = { id:17, sha, state:'passed', updatedAt:now, counts:{pass:14,fail:0,skipped:2,cancelled:0}, checksum:'c'.repeat(64), gates:{compile:'passed', tests:'passed'} };
+	const f = { schema:'kanman.build-status/1',game:'sample',repo:'studio/sample',branch:'main',target:'linux',recipe:'full',condition:'complete',updatedAt:now,head:sha,jobs:[j] };
+	const save = data => writeFileSync(join(dir,'sample.json'),JSON.stringify(data),{mode:0o600});
+	save(f);
+	const { json } = await run(args,opts);
+	assert.equal(json.command,'builds status');
+	assert.equal(json.organization,null);
+	assert.deepEqual(json.data.builds,[{...f,status:'passed'}]);
+	assert.match((await run(args.slice(0,2),opts)).stdout,/14 passed/);
+	const project = {game:f.game,repo:f.repo,branch:f.branch};
+	const filter = async p => {
+		writeFileSync(join(state,'kanoogi.json'),JSON.stringify(p));
+		return (await run([...args,'--project',state],opts)).json.data.builds;
+	};
+	assert.equal((await filter(project)).length,1);
+	assert.equal((await filter({...project,repo:'another/sample'})).length,0);
+	assert.equal((await filter({...project,branch:'dev'})).length,0);
+	const next = 'd'.repeat(40);
+	save({...f,head:next,condition:'pending'});
+	assert.equal((await run(args,opts)).json.data.builds[0].status,'pending');
+	save({...f,updatedAt:now-400,jobs:[{...j,updatedAt:now-500}]});
+	assert.equal((await run(args,opts)).json.data.builds[0].status,'stale');
+	save({...f,jobs:[{...j,state:'failed',gates:{tests:'failed'},counts:{...j.counts,fail:1}}]});
+	assert.match((await run(args.slice(0,2),opts)).stdout,/tests failed/);
+	save({...f,condition:'building',jobs:[{id:18,sha,state:'running',updatedAt:now}]});
+	assert.equal((await run(args,opts)).json.data.builds[0].status,'building');
+	for (const bad of [{head:next},{jobs:[j,j]},{jobs:[{...j,gates:{tests:'failed'}}]}, {jobs:[{...j,counts:{...j.counts,fail:2}}]}, {game:'other'},{extra:'private-data'}, {head:'bad'}, {branch:'x\ny'}]) {
+		save({...f,...bad});
+		const r=await run(args,opts);
+		assert.deepEqual(r.json.data,{builds:[],rejected:1});
+		assert.doesNotMatch(r.stdout+r.stderr,/private-data/);
+	}
+	const fs = await import('node:fs');
+	fs.writeFileSync(join(dir,'sample.json'),'x'.repeat(65537));
+	assert.equal((await run(args,opts)).json.data.rejected,1);
+	if (process.platform !== 'win32') {
+		fs.symlinkSync(join(dir,'sample.json'),join(dir,'alias.json'));
+		assert.equal((await run(args,opts)).json.data.rejected,2);
+	}
+	assert.equal((await run(['builds','start','--json'],opts)).code,2);
+});
