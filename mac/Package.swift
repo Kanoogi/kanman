@@ -14,6 +14,7 @@ let package = Package(
             name: "KanMan",
             dependencies: [.product(name: "Sparkle", package: "Sparkle")],
             path: "Sources/KanMan"
-        )
+        ),
+        .testTarget(name: "KanManTests", dependencies: ["KanMan"])
     ]
 )

@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct LocalResults: Decodable {
+struct LocalResults: Decodable {
     let builds: [Build]
     let rejected: Int
 
@@ -26,10 +26,47 @@ private struct LocalResults: Decodable {
     }
 }
 
+@MainActor
+final class LocalBuildRefresh: ObservableObject {
+    @Published private(set) var results: LocalResults?
+    @Published private(set) var problem: String?
+    @Published private(set) var refreshing = false
+
+    private let load: () async throws -> LocalResults
+
+    init(load: @escaping () async throws -> LocalResults = {
+        try await CLI.run(["builds", "status"], as: LocalResults.self).data
+    }) {
+        self.load = load
+    }
+
+    func watch(interval: Duration = .seconds(30)) async {
+        while !Task.isCancelled {
+            await refresh()
+            do { try await Task.sleep(for: interval) } catch { return }
+        }
+    }
+
+    func refresh() async {
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            results = try await load()
+            problem = nil
+        } catch {
+            results = nil
+            if let failure = error as? CLI.Failure, failure.code == "timeout" {
+                problem = failure.message
+            } else {
+                problem = "Check the local CLI and build folder permissions. Retrying automatically."
+            }
+        }
+    }
+}
+
 struct LocalBuildsView: View {
-    @State private var results: LocalResults?
-    @State private var problem: String?
-    @State private var refreshing = false
+    @StateObject private var monitor = LocalBuildRefresh()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -39,13 +76,13 @@ struct LocalBuildsView: View {
                     Text("Build reports on this Mac · All local projects").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { Task { await refresh() } } label: {
+                Button { Task { await monitor.refresh() } } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
-                }.disabled(refreshing)
+                }.disabled(monitor.refreshing)
             }
-            if let problem {
+            if let problem = monitor.problem {
                 ContentUnavailableView("Cannot read build reports", systemImage: "exclamationmark.triangle", description: Text(problem))
-            } else if let results {
+            } else if let results = monitor.results {
                 if results.rejected > 0 {
                     Label("\(results.rejected) invalid or unreadable reports omitted", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
@@ -67,24 +104,12 @@ struct LocalBuildsView: View {
             }
         }
         .padding(22)
-        .task {
-            while !Task.isCancelled {
-                await refresh()
-                try? await Task.sleep(for: .seconds(30))
-            }
+        .task { await monitor.watch() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await monitor.refresh() }
         }
-    }
-
-    private func refresh() async {
-        guard !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
-        do {
-            let response: Envelope<LocalResults> = try await CLI.run(["builds", "status"])
-            results = response.data
-            problem = nil
-        } catch {
-            problem = "Check the local CLI and the permissions of the builds folder."
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            Task { await monitor.refresh() }
         }
     }
 }

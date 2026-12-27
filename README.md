@@ -190,4 +190,7 @@ Build results are separate from desktop downloads and published releases.
 
 For a separate status window without sign-in, run `cd mac && ./build_app.sh --builds`
 and open `KanMan Builds.app`. It has its own bundle ID and leaves the installed app alone.
-The window refreshes every 30 seconds and also has a Refresh button.
+The window checks for updates every 30 seconds, when the app becomes active
+and when the Mac wakes. You can also choose **Refresh**. If a status read stalls
+for 10 seconds, the window hides the old results, shows an error and retries
+automatically on the next poll. Run `cd mac && swift test` to test refresh and recovery.

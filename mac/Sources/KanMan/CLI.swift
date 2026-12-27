@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// KanMan does nothing itself: every answer comes from the `kanoogi` CLI, run with `--json`.
 /// The app depends only on the CLI's documented schema (cli/SCHEMA.md, `kanoogi.cli/1`).
@@ -45,7 +46,8 @@ enum CLI {
     /// Run `kanoogi <args> --json` and decode `data` as T.
     static func run<T: Decodable>(_ args: [String], as type: T.Type = T.self) async throws -> Envelope<T> {
         guard let launcher else { throw Failure(code: "no_cli", message: "The kanoogi CLI is missing from KanMan.app. Reinstall KanMan from its Kanoogi store page.") }
-        let data = try await launch(launcher.exe, launcher.prefix + args + ["--json"])
+        let data = try await launch(launcher.exe, launcher.prefix + args + ["--json"],
+                                    timeout: args == ["builds", "status"] ? 10 : nil)
         let decoder = JSONDecoder()
         if let failed = try? decoder.decode(FailedEnvelope.self, from: data), failed.ok == false {
             throw Failure(code: failed.error.code, message: failed.error.message)
@@ -62,30 +64,60 @@ enum CLI {
         }
     }
 
-    private static func launch(_ exe: String, _ args: [String]) async throws -> Data {
+    // The JSON envelope on stdout carries success and failure. Waiting for a
+    // second Foundation exit notification after EOF could stall the next poll.
+    static func launch(_ exe: String, _ args: [String], timeout: TimeInterval? = nil) async throws -> Data {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: exe)
-            p.arguments = args
-            var env = ProcessInfo.processInfo.environment
-            env["NO_COLOR"] = "1"
-            // gh lives in Homebrew's bin; the CLI asks it for a GitHub token to read private repos.
-            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
-            p.environment = env
-            let out = Pipe(), err = Pipe()
-            p.standardOutput = out
-            p.standardError = err
-            do { try p.run() } catch {
-                cont.resume(throwing: Failure(code: "launch", message: "Could not run the kanoogi CLI: \(error.localizedDescription)"))
-                return
+            DispatchQueue.global(qos: .userInitiated).async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: exe)
+                p.arguments = args
+                var env = ProcessInfo.processInfo.environment
+                env["NO_COLOR"] = "1"
+                env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
+                p.environment = env
+                let out = Pipe()
+                p.standardOutput = out
+                p.standardError = FileHandle.nullDevice
+                do { try p.run() } catch {
+                    cont.resume(throwing: Failure(code: "launch", message: "Could not run the kanoogi CLI: \(error.localizedDescription)"))
+                    return
+                }
+                do {
+                    let data = try readResponse(out.fileHandleForReading, timeout: timeout)
+                    cont.resume(returning: data)
+                } catch {
+                    if p.isRunning { p.terminate() }
+                    cont.resume(throwing: error)
+                }
             }
-            // Drain both pipes to the end (a full stderr pipe would stall the CLI), then wait.
-            DispatchQueue.global().async { _ = err.fileHandleForReading.readDataToEndOfFile() }
-            DispatchQueue.global().async {
-                let data = out.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                cont.resume(returning: data)
+        }
+    }
+
+    // A local status command never needs to wait for a user or network.
+    // Bound the entire read, including a stalled partial response. Other
+    // commands (e.g. interactive sign-in) retain their normal time limits.
+    private static func readResponse(_ handle: FileHandle, timeout: TimeInterval?) throws -> Data {
+        defer { try? handle.close() }
+        guard let timeout else { return try handle.readToEnd() ?? Data() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
+        var fd = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        var buffer = [UInt8](repeating: 0, count: 16384)
+        var data = Data()
+        while true {
+            let left = ContinuousClock.now.duration(to: deadline).components
+            let ms = left.seconds * 1000 + left.attoseconds / 1_000_000_000_000_000
+            let result = ms > 0 ? Darwin.poll(&fd, 1, Int32(clamping: ms)) : 0
+            if result == 0 {
+                throw Failure(code: "timeout", message: "Local build status timed out. Retrying automatically.")
             }
+            if result < 0 && errno == EINTR { continue }
+            guard result > 0 else { throw POSIXError(.EIO) }
+            let n = buffer.withUnsafeMutableBytes { Darwin.read(fd.fd, $0.baseAddress, $0.count) }
+            if n < 0 && errno == EINTR { continue }
+            guard n >= 0 else { throw POSIXError(.EIO) }
+            if n == 0 { return data }
+            data.append(contentsOf: buffer.prefix(n))
         }
     }
 }
