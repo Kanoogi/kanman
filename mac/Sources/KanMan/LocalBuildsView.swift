@@ -6,7 +6,12 @@ struct LocalResults: Decodable {
     var gameTests: [GameTest]? = nil
 
     struct GameTest: Decodable, Identifiable {
-        struct Client: Decodable { let pid: Int; let app: String }
+        struct Client: Decodable {
+            let pid: Int
+            let app: String
+            let url: String?
+            let exitCode: Int?
+        }
         let id, game, title, owner, session, machine, location, display, state, mode: String
         let startedAt: TimeInterval
         let clients: [Client]
@@ -151,7 +156,11 @@ private struct GameTestPanel: View {
                     Text(Date(timeIntervalSince1970: test.startedAt).ISO8601Format())
                 }
                 ForEach(test.clients, id: \.pid) { client in
-                    Text("\(client.app) · PID \(String(client.pid))").monospaced()
+                    HStack {
+                        Text("\(client.app) · PID \(String(client.pid))").monospaced()
+                        if let code = client.exitCode { Text("Exited \(code)") }
+                    }
+                    if let url = client.url { Text(verbatim: url).font(.caption) }
                 }
                 Text(test.id).font(.caption).foregroundStyle(.secondary)
             }

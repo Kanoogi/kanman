@@ -194,6 +194,15 @@ Running and retained tests must name at least one. PIDs describe the
 original launch and never authorize a process action. Mode reports the
 launcher's policy. The viewer does not measure speaker output.
 
+A client may also report a display-only `url` for a headed browser window
+and an integer `exitCode` once the supervisor observed that child exit
+(negative for a signal on POSIX). Use a safe HTTP(S) launch URL, at most
+500 characters, with a plain hostname, optional port and simple path.
+No credentials, sensitive paths, queries or fragments. The URL identifies
+the initial page. Visibility during play and closure of any separate test
+server require operator confirmation. An absent exit code proves nothing
+about whether a client remains open.
+
 ### Build snapshots
 
 No account is required. The envelope has `organization: null`. The API field is unused.

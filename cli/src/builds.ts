@@ -104,7 +104,8 @@ export function buildsText(data: ReturnType<typeof cmdBuilds>['data']) {
 		lines.push('Game test ' + t.id + ' · ' + t.game + ' · ' + t.title + ' · ' + t.state + ' · ' + t.mode,
 			'  ' + t.owner + ' ' + t.session + ' · ' + t.machine + ' · ' + t.location + ' ' + t.display +
 			' · ' + new Date(t.startedAt * 1000).toISOString(),
-			'  ' + t.clients.map(c => c.app + ' PID ' + c.pid).join(', '));
+			'  ' + t.clients.map(c => c.app + ' PID ' + c.pid +
+				(c.url ? ' · ' + c.url : '') + (c.exitCode === undefined ? '' : ' · exited ' + c.exitCode)).join(', '));
 	}
 	for (const b of data.builds) {
 		lines.push(b.game + ' · ' + b.repo + ' · ' + b.target + ' / ' + b.recipe,

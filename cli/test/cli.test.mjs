@@ -453,6 +453,19 @@ test('local game tests are private, scoped and independent of build verdicts', a
 	const output = (await run(args.slice(0,2),opts)).stdout;
 	for (const s of [t.title,t.session,'device Tablet','PID 42',t.owner,t.mode,new Date(t.startedAt*1000).toISOString()])
 		assert.ok(output.includes(s));
+	const browser = {...t,location:'window',display:'Game',state:'finished',
+		clients:[{app:'Chromium',pid:43,url:'https://example.org/game/',exitCode:0}]};
+	save([browser]);
+	assert.deepEqual((await run(args,opts)).json.data.gameTests,[browser]);
+	assert.match((await run(args.slice(0,2),opts)).stdout,/PID 43 · https:\/\/example.org\/game\/ · exited 0/);
+	for (const url of ['https://secret@example.org/', 'https://example.org/?secret', 'https://example.org/#secret',
+		'file:///secret']) {
+		save([{...browser,clients:[{...browser.clients[0],url}]}]);
+		const r = await run(args,opts);
+		assert.equal(r.json.data.rejected,1);
+		assert.doesNotMatch(r.stdout+r.stderr,/secret/);
+	}
+	save([t]);
 	writeFileSync(join(state,'kanoogi.json'),JSON.stringify({game:t.game,repo:t.repo,branch:'other'}));
 	assert.deepEqual((await run([...args,'--project',state],opts)).json.data,{builds:[],rejected:0});
 	save([{...t,updatedAt:now-45}]);

@@ -8,13 +8,16 @@ final class LocalBuildRefreshTests: XCTestCase {
         {"builds":[],"rejected":0,"gameTests":[{
           "id":"cccccccccccccccccccccccccccccccc","game":"sample","title":"Input test","owner":"QA",
           "session":"codex://threads/12345678-1234-1234-1234-123456789abc","machine":"local","location":"window",
-          "display":"Game","state":"retained","mode":"silent","startedAt":1700000000,"clients":[{"pid":123,"app":"Sample"}]
+          "display":"Game","state":"retained","mode":"silent","startedAt":1700000000,"clients":[{"pid":123,"app":"Sample"},{"pid":124,"app":"Browser","url":"https://example.org/game","exitCode":0}]
         }]}
         """
         let results = try JSONDecoder().decode(LocalResults.self, from: Data(json.utf8))
         let job = try XCTUnwrap(results.gameTests?.first)
         XCTAssertTrue(job.active)
         XCTAssertEqual(job.clients.first?.pid, 123)
+        XCTAssertEqual(job.clients.last?.url, "https://example.org/game")
+        XCTAssertEqual(job.clients.last?.exitCode, 0)
+        XCTAssertNil(job.clients.first?.exitCode)
         XCTAssertEqual(job.mode, "silent")
         XCTAssertEqual(job.display, "Game")
         XCTAssertEqual(job.owner, "QA")
