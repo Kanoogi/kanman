@@ -435,3 +435,39 @@ test('local builds bind a result to its game, repository, branch and exact commi
 	}
 	assert.equal((await run(['builds','start','--json'],opts)).code,2);
 });
+
+test('local game tests are private, scoped and independent of build verdicts', async () => {
+	const state = mkdtempSync(join(tmpdir(), 'game-tests-'));
+	const dir = join(state,'game-tests');
+	mkdirSync(dir,{mode:0o700});
+	const opts = {extraEnv:{KANOOGI_STATE_DIR:state,KANOOGI_API:'http://127.0.0.1:1'}};
+	const args = ['builds','status','--json'];
+	const now = Math.floor(Date.now()/1000);
+	const t = {id:'a'.repeat(32), game:'sample',repo:'studio/sample',branch:'main',title:'Quick game',owner:'QA',
+		session:'codex://threads/12345678-1234-1234-1234-123456789abc',machine:'local',location:'device',display:'Tablet',
+		mode:'silent',state:'running',startedAt:now-90,updatedAt:now,clients:[{pid:42,app:'Sample'}]};
+	const file = join(dir,'activity.json');
+	const save = tests => writeFileSync(file,JSON.stringify({schema:'kanman.game-tests/1',tests}),{mode:0o600});
+	save([t]);
+	assert.deepEqual((await run(args,opts)).json.data,{builds:[],rejected:0,gameTests:[t]});
+	const output = (await run(args.slice(0,2),opts)).stdout;
+	for (const s of [t.title,t.session,'device Tablet','PID 42',t.owner,t.mode,new Date(t.startedAt*1000).toISOString()])
+		assert.ok(output.includes(s));
+	writeFileSync(join(state,'kanoogi.json'),JSON.stringify({game:t.game,repo:t.repo,branch:'other'}));
+	assert.deepEqual((await run([...args,'--project',state],opts)).json.data,{builds:[],rejected:0});
+	save([{...t,updatedAt:now-45}]);
+	assert.equal((await run(args,opts)).json.data.gameTests[0].state,'stale');
+	for (const bad of [{session:'https://example.org/'},{session:t.session+'?x=secret'}, {startedAt:now+180},
+		{clients:[]}, {clients:[...t.clients,...t.clients]}, {mode:'other'}, {title:'hidden\ntext'}, {command:'secret'}]) {
+		save([{...t,...bad}]);
+		const r = await run(args,opts);
+		assert.deepEqual(r.json.data,{builds:[],rejected:1});
+		assert.doesNotMatch(r.stdout+r.stderr,/secret/);
+	}
+	if (process.platform !== 'win32') {
+		const fs = await import('node:fs');
+		save([t]);
+		fs.chmodSync(file,0o644);
+		assert.equal((await run(args,opts)).json.data.rejected,1);
+	}
+});

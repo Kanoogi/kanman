@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { gameTests } from './gameTests.js';
 import { CliError, stateDir } from './config.js';
 import { readProject } from './project.js';
 
@@ -31,27 +32,31 @@ const feed = z.strictObject({
 	jobs: z.array(job).max(10)
 });
 
-function readStatus(path: string, name: string, now: number) {
+function readPrivate(path: string, max = 65536): unknown {
 	const before = lstatSync(path);
 	if (!before.isFile()) throw Error();
 	const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
 	try {
 		const stat = fstatSync(fd);
-		if (!stat.isFile() || stat.size > 65536 || stat.ino !== before.ino || stat.dev !== before.dev ||
+		if (!stat.isFile() || stat.size > max || stat.ino !== before.ino || stat.dev !== before.dev ||
 			(process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o077)))) throw Error();
 		const bytes = Buffer.alloc(stat.size);
 		if (readSync(fd, bytes, 0, stat.size, 0) !== stat.size) throw Error();
-		const f = feed.parse(JSON.parse(bytes.toString('utf8')));
-		if (name !== f.game + '.json' || f.updatedAt > now + 60 ||
-			f.jobs.some(j => j.updatedAt > f.updatedAt + 60) ||
-			new Set(f.jobs.map(j => j.id)).size !== f.jobs.length ||
-			new Set(f.jobs.map(j => j.sha)).size !== f.jobs.length) throw Error();
-		const current = f.jobs.find(j => j.sha === f.head);
-		if (f.condition === 'complete' && (!current || !['passed','failed'].includes(current.state))) throw Error();
-		if (!f.head && !['offline','paused'].includes(f.condition)) throw Error();
-		const status = now - f.updatedAt > 360 ? 'stale' : f.condition === 'complete' ? current!.state : f.condition;
-		return { ...f, status };
+		return JSON.parse(bytes.toString('utf8'));
 	} finally { closeSync(fd); }
+}
+
+function readStatus(path: string, name: string, now: number) {
+	const f = feed.parse(readPrivate(path));
+	if (name !== f.game + '.json' || f.updatedAt > now + 60 ||
+		f.jobs.some(j => j.updatedAt > f.updatedAt + 60) ||
+		new Set(f.jobs.map(j => j.id)).size !== f.jobs.length ||
+		new Set(f.jobs.map(j => j.sha)).size !== f.jobs.length) throw Error();
+	const current = f.jobs.find(j => j.sha === f.head);
+	if (f.condition === 'complete' && (!current || !['passed','failed'].includes(current.state))) throw Error();
+	if (!f.head && !['offline','paused'].includes(f.condition)) throw Error();
+	const status = now - f.updatedAt > 360 ? 'stale' : f.condition === 'complete' ? current!.state : f.condition;
+	return { ...f, status };
 }
 
 // Machine-local data only. A project selects an identity, never a result path or command.
@@ -80,11 +85,27 @@ export function cmdBuilds(projects: string[]) {
 			builds.push(b);
 		} catch { rejected++; }
 	}
-	return { organization: null, data: { builds, rejected } };
+	let tests: ReturnType<typeof gameTests> = [];
+	try {
+		const folder = join(stateDir(), 'game-tests');
+		const stat = lstatSync(folder);
+		if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o077)))) throw Error();
+		tests = gameTests(readPrivate(join(folder,'activity.json'), 524288), now).filter(t =>
+			!selected.length || selected.some(p => p.game === t.game && p.repo === t.repo && p.branch === t.branch));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') rejected++;
+	}
+	return { organization: null, data: { builds, rejected, ...(tests.length ? { gameTests: tests } : {}) } };
 }
 
 export function buildsText(data: ReturnType<typeof cmdBuilds>['data']) {
 	const lines = [];
+	for (const t of data.gameTests ?? []) {
+		lines.push('Game test ' + t.id + ' · ' + t.game + ' · ' + t.title + ' · ' + t.state + ' · ' + t.mode,
+			'  ' + t.owner + ' ' + t.session + ' · ' + t.machine + ' · ' + t.location + ' ' + t.display +
+			' · ' + new Date(t.startedAt * 1000).toISOString(),
+			'  ' + t.clients.map(c => c.app + ' PID ' + c.pid).join(', '));
+	}
 	for (const b of data.builds) {
 		lines.push(b.game + ' · ' + b.repo + ' · ' + b.target + ' / ' + b.recipe,
 			b.branch + ' ' + (b.head ?? 'unknown') + ' · ' + b.status.toUpperCase() + ' · checked ' + new Date(b.updatedAt * 1000).toISOString());

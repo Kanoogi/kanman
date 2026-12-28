@@ -3,6 +3,15 @@ import SwiftUI
 struct LocalResults: Decodable {
     let builds: [Build]
     let rejected: Int
+    var gameTests: [GameTest]? = nil
+
+    struct GameTest: Decodable, Identifiable {
+        struct Client: Decodable { let pid: Int; let app: String }
+        let id, game, title, owner, session, machine, location, display, state, mode: String
+        let startedAt: TimeInterval
+        let clients: [Client]
+        var active: Bool { ["starting", "running", "retained"].contains(state) }
+    }
 
     struct Build: Decodable, Identifiable {
         let game, repo, branch, recipe, target, status: String
@@ -87,14 +96,21 @@ struct LocalBuildsView: View {
                     Label("\(results.rejected) invalid or unreadable reports omitted", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
-                if results.builds.isEmpty {
+                let tests = results.gameTests ?? []
+                if results.builds.isEmpty && tests.isEmpty {
                     ContentUnavailableView("No local builds", systemImage: "hammer",
                         description: Text("Connect a build controller by saving a status file in the CLI’s builds folder."))
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 18) {
+                            ForEach(tests.filter { $0.active }) { test in
+                                GameTestPanel(test: test)
+                            }
                             ForEach(results.builds) { build in
                                 BuildPanel(build: build)
+                            }
+                            ForEach(tests.filter { !$0.active }) { test in
+                                GameTestPanel(test: test)
                             }
                         }
                     }
@@ -110,6 +126,38 @@ struct LocalBuildsView: View {
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             Task { await monitor.refresh() }
+        }
+    }
+}
+
+private struct GameTestPanel: View {
+    let test: LocalResults.GameTest
+
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text(test.title).font(.headline)
+                    StatusLabel(state: test.state)
+                    Spacer()
+                    Label(test.mode, systemImage: test.mode == "silent" ? "speaker.slash" : "speaker.wave.2")
+                }
+                Text("Game test · \(test.game) · \(test.machine) · \(test.location) \(test.display)")
+                HStack {
+                    if let url = URL(string: test.session), url.scheme == "codex", url.host == "threads" {
+                        Link(destination: url) { Label(test.owner, systemImage: "arrow.up.right.square") }
+                            .help(test.session)
+                    }
+                    Text(Date(timeIntervalSince1970: test.startedAt).ISO8601Format())
+                }
+                ForEach(test.clients, id: \.pid) { client in
+                    Text("\(client.app) · PID \(String(client.pid))").monospaced()
+                }
+                Text(test.id).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+            .padding(6)
         }
     }
 }
@@ -183,6 +231,8 @@ private struct StatusLabel: View {
         case "passed": return ("checkmark.circle.fill", .green, "Passed")
         case "failed": return ("xmark.circle.fill", .red, "Failed")
         case "building", "running": return ("gearshape.2.fill", .blue, "Running")
+        case "retained": return ("pin", .blue, "Retained")
+        case "finished": return ("stop.circle", .secondary, "Finished")
         case "review": return ("hand.raised.fill", .orange, "Review needed")
         case "pending", "queued": return ("clock", .blue, "Waiting")
         case "stale": return ("exclamationmark.triangle.fill", .orange, "Update overdue")

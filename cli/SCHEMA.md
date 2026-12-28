@@ -158,6 +158,44 @@ These are the publishing API's answers, unchanged, under `data`. Their shape is 
 
 ## `builds status` (local, read-only)
 
+### Game test activity
+
+An optional `data.gameTests` array lists local game tests, independent of build
+verdicts. It is absent for older controllers and when nothing matches. The
+same game, repo and branch filter applies to `--project`. A test can be visible
+without a build. The CLI reads `game-tests/activity.json` from the state
+directory, with owner-only permissions, atomic replacement, a 512 KiB limit
+and up to 32 distinct records. Invalid activity adds one to `rejected` and
+leaves valid build reports available.
+
+```json
+{
+  "schema": "kanman.game-tests/1",
+  "tests": [{
+    "id": "0123456789abcdef0123456789abcdef",
+    "game": "sample", "repo": "studio/sample", "branch": "main",
+    "title": "Input smoke test", "owner": "QA",
+    "session": "codex://threads/12345678-1234-1234-1234-123456789abc",
+    "machine": "local", "location": "window", "display": "Test window",
+    "mode": "silent", "state": "running",
+    "startedAt": 1798350000, "updatedAt": 1798350005,
+    "clients": [{ "app": "Sample", "pid": 123 }]
+  }]
+}
+```
+
+Times are Unix seconds displayed in UTC. Job IDs are 32 lowercase hex
+characters. Session links accept only the illustrated Codex UUID form.
+Location is `window` or `device`. Mode is `silent`, `audio-test` or
+`interactive`. State is `starting`, `running`, `retained`, `finished`,
+`failed`, `cancelled` or `stale`. The CLI marks active states stale after
+30 seconds without a heartbeat. Each job names up to four direct clients.
+Running and retained tests must name at least one. PIDs describe the
+original launch and never authorize a process action. Mode reports the
+launcher's policy. The viewer does not measure speaker output.
+
+### Build snapshots
+
 No account is required. The envelope has `organization: null`. The API field is unused.
 `data` contains `builds` and a count of `rejected` files. Each item in `builds` is
 one publisher-reported local snapshot, with a computed `status`. The CLI reads
